@@ -272,7 +272,12 @@ def import_csv(
         conn.execute("ROLLBACK")
         raise
 
-    from slowbooks import categorize, settings
+    from slowbooks import categorize, settings, transfers
+
+    # Transfers first: a row that is the other side of a transfer must not also wear a
+    # category suggestion, or the UI would offer the user a choice that is simply wrong
+    # (ADR 0007). Money between your own accounts is neither income nor expense.
+    transfer_pairs = transfers.detect_in_batch(conn, batch_id)
 
     categorized = categorize.apply_rules_to_batch(conn, batch_id)
     starter_count = categorized["from_starter_rules"]
@@ -291,7 +296,10 @@ def import_csv(
         "auto_categorized": categorized["matched"],
         "from_starter_rules": starter_count,
         "warn_about_starter_rules": warn_about_starter_rules,
-        "needs_review": len(rows) - duplicates - categorized["matched"],
+        "transfer_pairs_found": transfer_pairs,
+        # Paired transfers need no category, so they are not "review" work. Counting
+        # them as such would nag the user about rows that are already resolved.
+        "needs_review": len(rows) - duplicates - categorized["matched"] - transfer_pairs,
         "mapping": {
             "date": mapping.date,
             "description": mapping.description,

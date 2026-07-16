@@ -11,7 +11,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from slowbooks import accounts, categorize, ledger, posting, reports, settings
+from slowbooks import accounts, categorize, ledger, posting, reports, settings, transfers
 from slowbooks.deps import get_db
 from slowbooks.importing import csv_import
 
@@ -26,13 +26,17 @@ class AccountIn(BaseModel):
     name: str = Field(..., min_length=1)
     type: str
     description: str | None = None
+    is_statement_account: bool = False
 
 
 @router.get("/accounts", tags=["accounts"])
 def list_accounts(conn=Depends(get_db)):
     return [
         {"id": a.id, "code": a.code, "name": a.name, "type": a.type,
-         "normal_balance": a.normal_balance}
+         "normal_balance": a.normal_balance,
+         # Drives both the import target list and the transfer targets, replacing the
+         # frontend's old code-prefix guess (ADR 0007).
+         "is_statement_account": a.is_statement_account}
         for a in accounts.list_all(conn)
     ]
 
@@ -41,7 +45,8 @@ def list_accounts(conn=Depends(get_db)):
 def create_account(payload: AccountIn, conn=Depends(get_db)):
     try:
         account = accounts.create(
-            conn, payload.code, payload.name, payload.type, payload.description
+            conn, payload.code, payload.name, payload.type, payload.description,
+            is_statement_account=payload.is_statement_account,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -81,12 +86,17 @@ def list_staged(batch_id: int, conn=Depends(get_db)):
 
     rows = conn.execute(
         """SELECT s.id, s.txn_date, s.description, s.amount_minor, s.status,
-                  s.suggested_account_id, s.suggested_reason, s.suggested_rule_id,
+                  s.account_id, s.suggested_account_id, s.suggested_reason,
+                  s.suggested_rule_id, s.transfer_match_id,
                   a.code AS suggested_code, a.name AS suggested_name,
-                  r.is_builtin AS rule_is_builtin
+                  r.is_builtin AS rule_is_builtin,
+                  m.description AS match_description, m.txn_date AS match_date,
+                  ma.code AS match_account_code, ma.name AS match_account_name
              FROM staged_transactions s
              LEFT JOIN accounts a ON a.id = s.suggested_account_id
              LEFT JOIN rules r    ON r.id = s.suggested_rule_id
+             LEFT JOIN staged_transactions m ON m.id = s.transfer_match_id
+             LEFT JOIN accounts ma ON ma.id = m.account_id
             WHERE s.batch_id = ?
             ORDER BY s.txn_date, s.id""",
         (batch_id,),
@@ -100,6 +110,10 @@ def list_staged(batch_id: int, conn=Depends(get_db)):
             "amount_minor": r["amount_minor"],
             "amount": money.format(r["amount_minor"]),
             "status": r["status"],
+            # The statement this row came from. The UI needs it to avoid offering
+            # "transfer to" the very account the money is already in -- an option that
+            # could only ever produce an error.
+            "account_id": r["account_id"],
             "suggested_account_id": r["suggested_account_id"],
             "suggested_account": (
                 f'{r["suggested_code"]} {r["suggested_name"]}' if r["suggested_code"] else None
@@ -109,9 +123,31 @@ def list_staged(batch_id: int, conn=Depends(get_db)):
             # ADR 0006: a shipped guess and a rule the user wrote carry very different
             # weight, and collapsing them is what lets a bad guess pass unexamined.
             "is_starter_rule": bool(r["rule_is_builtin"]),
+            # ADR 0007: a transfer is not a category, so the UI must not offer one.
+            "is_transfer": r["transfer_match_id"] is not None,
+            "transfer_match_id": r["transfer_match_id"],
+            "transfer_counterpart": (
+                {
+                    "account": f'{r["match_account_code"]} {r["match_account_name"]}',
+                    "date": r["match_date"],
+                    "description": r["match_description"],
+                }
+                if r["transfer_match_id"] is not None and r["match_account_code"]
+                else None
+            ),
         }
         for r in rows
     ]
+
+
+@router.delete("/staged/{staged_id}/transfer-match", tags=["import"], status_code=204)
+def unlink_transfer(staged_id: int, conn=Depends(get_db)):
+    """Reject a suggested transfer pairing (ADR 0007).
+
+    Detection is a suggestion, not a verdict: two unrelated $500 movements in the same
+    week look exactly like a transfer, and the user is the one who knows.
+    """
+    transfers.unlink(conn, staged_id)
 
 
 class PostStagedIn(BaseModel):

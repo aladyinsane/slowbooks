@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # The balance and immutability invariants live in the database itself rather than in
 # application code. Principle 6: correct by construction, not by user diligence -- and
@@ -38,7 +38,12 @@ CREATE TABLE IF NOT EXISTS accounts (
                        ('asset','liability','equity','revenue','expense')),
     normal_balance TEXT NOT NULL CHECK (normal_balance IN ('debit','credit')),
     is_active      INTEGER NOT NULL DEFAULT 1,
-    description    TEXT
+    description    TEXT,
+    -- An account you can import a statement for and move money between: checking,
+    -- savings, a credit card, a loan. Modeled rather than inferred from the code
+    -- prefix -- a user who adds a second checking account should be able to say so
+    -- instead of discovering our numbering convention. See ADR 0007.
+    is_statement_account INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS journal_entries (
@@ -94,7 +99,11 @@ CREATE TABLE IF NOT EXISTS staged_transactions (
     -- ON DELETE SET NULL: deleting a rule must not be blocked by, or destroy, a staged
     -- row that happens to cite it. The suggestion survives; only its provenance is lost.
     suggested_rule_id   INTEGER REFERENCES rules(id) ON DELETE SET NULL,
-    posted_entry_id     INTEGER REFERENCES journal_entries(id)
+    posted_entry_id     INTEGER REFERENCES journal_entries(id),
+    -- The other side of a transfer: the matching row in a different account (ADR 0007).
+    -- Set on both rows, pointing at each other. Both settle against ONE journal entry,
+    -- because posting each side independently would move the money twice.
+    transfer_match_id   INTEGER REFERENCES staged_transactions(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_staged_fingerprint ON staged_transactions(fingerprint);
@@ -244,6 +253,31 @@ def _migrate(conn: sqlite3.Connection, from_version: int | None) -> None:
             # advisory data, not an invariant -- unlike the balance rules, nothing
             # breaks if it is null.
             conn.execute("ALTER TABLE staged_transactions ADD COLUMN suggested_rule_id INTEGER")
+
+    if from_version < 3:
+        # ADR 0007: transfers are a distinct kind of transaction.
+        staged_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(staged_transactions)")
+        }
+        if "transfer_match_id" not in staged_columns:
+            conn.execute("ALTER TABLE staged_transactions ADD COLUMN transfer_match_id INTEGER")
+
+        account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(accounts)")}
+        if "is_statement_account" not in account_columns:
+            conn.execute(
+                "ALTER TABLE accounts ADD COLUMN is_statement_account "
+                "INTEGER NOT NULL DEFAULT 0"
+            )
+            # Backfill from the default chart. An existing book already has these
+            # accounts, and leaving every flag at 0 would silently remove the user's
+            # ability to record a transfer at all -- a migration that quietly disables a
+            # feature is worse than one that fails loudly.
+            from slowbooks.accounts import STATEMENT_ACCOUNT_CODES
+
+            conn.executemany(
+                "UPDATE accounts SET is_statement_account = 1 WHERE code = ?",
+                [(code,) for code in STATEMENT_ACCOUNT_CODES],
+            )
 
     if from_version > SCHEMA_VERSION:
         raise RuntimeError(

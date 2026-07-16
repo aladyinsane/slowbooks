@@ -143,3 +143,21 @@ footer {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* ---------- transfers (ADR 0007) ---------- */
+
+.grid tr.transfer { background: #f7fbff; }
+.transfer-cell { font-size: 0.85rem; }
+.transfer-cell .note { color: var(--muted); }
+.badge-transfer { background: #eef6ff; border-color: #9dc7f5; color: #14508c; }
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0 0 0 0.5rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+button.link:hover { color: var(--accent); }

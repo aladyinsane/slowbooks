@@ -57,6 +57,15 @@ export function App() {
     }
   }
 
+  async function unlinkTransfer(stagedId: number) {
+    try {
+      await api.unlinkTransfer(stagedId);
+      if (summary) setRows(await api.listStaged(summary.batch_id));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   async function categorize(stagedId: number, newAccountId: number) {
     // Optimistic: principle 3 is about the 200th row feeling instant, not the first.
     // Reverted below if the server disagrees.
@@ -78,11 +87,18 @@ export function App() {
 
     try {
       await api.postStaged(stagedId, newAccountId);
-      setRows((current) =>
-        current.map((row) =>
-          row.id === stagedId ? { ...row, status: "posted" as const } : row,
-        ),
-      );
+      const chosen = accounts.find((a) => a.id === newAccountId);
+      if (chosen?.is_statement_account && summary) {
+        // A transfer settles its counterpart too (ADR 0007), so more than this row
+        // changed. Patching locally would leave the other side stale and lying.
+        setRows(await api.listStaged(summary.batch_id));
+      } else {
+        setRows((current) =>
+          current.map((row) =>
+            row.id === stagedId ? { ...row, status: "posted" as const } : row,
+          ),
+        );
+      }
       await refreshHealth();
     } catch (err) {
       setRows(previous);
@@ -148,7 +164,7 @@ export function App() {
           onChange={(event) => setAccountId(Number(event.target.value))}
         >
           {accounts
-            .filter((a) => a.type === "asset" || a.type === "liability")
+            .filter((a) => a.is_statement_account)
             .map((account) => (
               <option key={account.id} value={account.id}>
                 {account.code} {account.name}
@@ -172,6 +188,10 @@ export function App() {
           <strong>{summary.filename}</strong>: {summary.rows_read} rows,{" "}
           {summary.auto_categorized} categorized ({summary.from_starter_rules} by starter
           rules), {summary.needs_review} need review
+          {summary.transfer_pairs_found > 0 &&
+            `, ${summary.transfer_pairs_found} transfer${
+              summary.transfer_pairs_found === 1 ? "" : "s"
+            } matched`}
           {summary.duplicates_flagged > 0 &&
             `, ${summary.duplicates_flagged} possible duplicates`}
           .
@@ -194,6 +214,7 @@ export function App() {
           rows={rows}
           accounts={accounts}
           onCategorize={categorize}
+          onUnlinkTransfer={unlinkTransfer}
           pendingIds={pendingIds}
         />
       )}

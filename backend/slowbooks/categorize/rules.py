@@ -232,10 +232,15 @@ def apply_rules_to_batch(conn: sqlite3.Connection, batch_id: int) -> dict[str, i
     """
     pending = conn.execute(
         """SELECT id, description, amount_minor FROM staged_transactions
-            WHERE batch_id = ? AND status = 'pending'""",
+            WHERE batch_id = ? AND status = 'pending'
+              AND transfer_match_id IS NULL""",
         (batch_id,),
     ).fetchall()
 
+    # Paired transfers are excluded on purpose: money between your own accounts is not
+    # income or expense, so a category suggestion for one would be offering the user a
+    # choice that is wrong by construction (ADR 0007). "TRANSFER TO SAVINGS" would
+    # otherwise happily match a starter rule.
     matched = 0
     from_starter = 0
     for row in pending:

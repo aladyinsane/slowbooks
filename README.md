@@ -18,17 +18,18 @@ and the principles it produced are in [docs/product/principles.md](docs/product/
 
 ## Status
 
-**v0.1 in progress, backend spine working.** Import → categorize → post → reports runs end
-to end with 111 passing tests. Frontend toolchain is verified and the app renders against
-the live backend; the UI itself is still a stub.
+**v0.1 in progress.** Import → categorize → post → reports runs end to end with 173
+passing tests, driven through the real UI. Transfers between your own accounts are
+handled correctly — the error that quietly inflates most self-prepared books.
 
 | | |
 |---|---|
 | ✅ Double-entry ledger, balance enforced by SQLite trigger | ✅ P&L, Balance Sheet, Trial Balance |
 | ✅ CSV import (dialect sniffing, duplicate detection) | ✅ Deterministic rules + starter pack |
 | ✅ Default GAAP-shaped chart of accounts | ✅ Void-by-reversal audit trail |
+| ✅ Transfers between your own accounts | ✅ React categorization grid |
 | ⬜ **Bank reconciliation** (v0.1) | ⬜ **Data export** (v0.1) |
-| ⬜ React categorization grid | ⬜ Transfer detection, backup, period close (v0.2) |
+| ⬜ Refund handling, backup, period close (v0.2) | ⬜ Split transactions, loans (v0.5) |
 
 Not production software. It has not been reviewed by a CPA. Don't file taxes with it yet.
 
