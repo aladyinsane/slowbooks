@@ -9,11 +9,18 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from pathlib import Path
 
 from slowbooks import db
 
 _connection: sqlite3.Connection | None = None
+
+# FastAPI serves sync endpoints from a threadpool, so concurrent first requests race to
+# build the connection. Without this lock they each open one and fight over schema
+# setup -- "database is locked" on the very first page load, then fine forever after,
+# which is the most annoying shape a bug can have.
+_connection_lock = threading.Lock()
 
 
 def database_path() -> Path:
@@ -30,17 +37,25 @@ def database_path() -> Path:
 
 def get_db() -> sqlite3.Connection:
     global _connection
+    # Double-checked locking: the fast path stays lock-free for every request after the
+    # first, which is all of them.
     if _connection is None:
-        path = database_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _connection = db.connect(path)
-        db.initialize(_connection)
+        with _connection_lock:
+            if _connection is None:
+                path = database_path()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                connection = db.connect(path)
+                db.initialize(connection)
+                # Publish only once fully initialized, so a racing thread can never
+                # see a connection whose schema is still being created.
+                _connection = connection
     return _connection
 
 
 def reset_connection() -> None:
     """Drop the cached connection. For tests and for switching books."""
     global _connection
-    if _connection is not None:
-        _connection.close()
-    _connection = None
+    with _connection_lock:
+        if _connection is not None:
+            _connection.close()
+        _connection = None

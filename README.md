@@ -18,15 +18,17 @@ and the principles it produced are in [docs/product/principles.md](docs/product/
 
 ## Status
 
-**v0.1, backend working.** Import → categorize → post → reports runs end to end with 110
-passing tests. The React UI is a stub — Node.js isn't installed on the dev machine yet.
+**v0.1 in progress, backend spine working.** Import → categorize → post → reports runs end
+to end with 111 passing tests. Frontend toolchain is verified and the app renders against
+the live backend; the UI itself is still a stub.
 
 | | |
 |---|---|
 | ✅ Double-entry ledger, balance enforced by SQLite trigger | ✅ P&L, Balance Sheet, Trial Balance |
 | ✅ CSV import (dialect sniffing, duplicate detection) | ✅ Deterministic rules + starter pack |
 | ✅ Default GAAP-shaped chart of accounts | ✅ Void-by-reversal audit trail |
-| ⬜ React categorization grid | ⬜ Bank reconciliation, transfer detection, export |
+| ⬜ **Bank reconciliation** (v0.1) | ⬜ **Data export** (v0.1) |
+| ⬜ React categorization grid | ⬜ Transfer detection, backup, period close (v0.2) |
 
 Not production software. It has not been reviewed by a CPA. Don't file taxes with it yet.
 
@@ -51,10 +53,10 @@ curl -F "file=@sample-data/chase-checking-jan2026.csv" \
 Your books live at `~/slowbooks.db`. Copy it anywhere; it's yours. Override with
 `SLOWBOOKS_DB`.
 
-Frontend (**needs Node.js LTS, not yet installed**):
+Frontend — run alongside the backend, which it proxies to:
 
 ```bash
-cd frontend && npm install && npm run dev
+cd frontend && npm install && npm run dev     # http://localhost:5173
 ```
 
 ## Layout

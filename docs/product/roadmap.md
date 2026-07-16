@@ -4,8 +4,12 @@ Sequenced by "what proves the thesis," not by "what's easy."
 
 ## v0.1 — The spine (current)
 
-The chosen first slice: import → categorize → P&L + Balance Sheet, end to end on thin
-scope. The point is to prove the core loop works before adding surface area.
+The first slice: import → categorize → P&L + Balance Sheet, end to end on thin scope.
+The point is to prove the core loop works before adding surface area.
+
+**Scope changed 2026-07-16** (Lauren's call, after review of PR #1): bank reconciliation
+and data export moved *up* from v0.2. Reasoning below — both are arguably what make the
+rest mean anything.
 
 - [x] Repo structure, docs, ADRs
 - [x] Money as integer minor units (`money.py`)
@@ -19,20 +23,24 @@ scope. The point is to prove the core loop works before adding surface area.
 - [x] Balance Sheet
 - [x] Trial Balance (proves the ledger; cheap once the rest exists)
 - [x] FastAPI HTTP API
-- [ ] React UI ← **blocked: Node.js not installed**
+- [x] Frontend toolchain verified (Node 24 installed; typecheck + build + runtime green)
+- [ ] **Bank reconciliation** ← moved up from v0.2. Turns "these are the numbers,
+      probably" into "this period is proven to match the bank." Reports nobody trusts
+      are decoration, so this is what makes the P&L and Balance Sheet worth shipping.
+- [ ] **Full data export** (CSV/JSON of every table) ← moved up from v0.2. ADR 0001
+      stakes the entire product on "your books are yours." Until export exists that is
+      a slogan, not a feature. Shipping v0.1 without it would mean shipping the claim
+      without the substance.
+- [ ] React UI — transaction categorization grid (the screen the product is about)
 
 ## v0.2 — Trustworthy books
 
-Everything here exists to make the numbers *believable*. Reports nobody trusts are decoration.
+What's left of making the numbers *believable* once reconciliation is in.
 
-- [ ] **Bank reconciliation.** The feature that turns "probably" into "proven." Highest
-      value item on this list.
 - [ ] **Transfer detection.** Matched opposite pairs across accounts. Prevents the most
       common and most invisible error in self-prepared books.
 - [ ] **Refund handling.** Credit reduces the original expense rather than creating revenue.
 - [ ] **Period close / locking.** Makes prior-period reports reproducible.
-- [ ] **Full data export** (CSV/JSON of every table). Our anti-lock-in promise is
-      *rhetoric* until this ships. Arguably belongs in v0.1.
 - [ ] **Backup nagging + one-click backup.** The biggest risk in ADR 0001 is a user losing
       their only copy. Our headline advantage becomes a liability without this.
 - [ ] **Import undo** (batch-level).

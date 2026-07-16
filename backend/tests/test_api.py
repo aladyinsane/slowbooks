@@ -9,6 +9,8 @@ thread). Only a test that goes through the actual app catches that class of bug.
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,6 +42,43 @@ def test_health(client):
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "ledger_balanced": True}
+
+
+def test_concurrent_first_requests_do_not_race_on_connection_setup(tmp_path, monkeypatch):
+    """Regression: the frontend's opening Promise.all([health, accounts]) hit a
+    cold backend with two simultaneous requests. Both threads found the connection
+    cache empty and each built one, and the loser died on
+    `PRAGMA journal_mode = WAL` with 'database is locked'.
+
+    Caught by loading the actual page, not by any unit test -- concurrency bugs need
+    concurrency to show up.
+    """
+    monkeypatch.setenv("SLOWBOOKS_DB", str(tmp_path / "race.db"))
+    deps.reset_connection()
+
+    client = TestClient(app)
+    results: list[int] = []
+    errors: list[Exception] = []
+
+    def hammer(path: str) -> None:
+        try:
+            results.append(client.get(path).status_code)
+        except Exception as exc:
+            errors.append(exc)
+
+    # Fire concurrently at a cold cache, which is the exact shape of the real failure.
+    threads = [
+        threading.Thread(target=hammer, args=(path,))
+        for path in ["/api/health", "/api/accounts"] * 4
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    deps.reset_connection()
+    assert not errors, f"concurrent requests raised: {errors}"
+    assert results == [200] * 8
 
 
 def test_default_chart_is_seeded(client):

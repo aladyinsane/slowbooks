@@ -63,10 +63,29 @@ pytest                         # verify
 uvicorn slowbooks.main:app --reload
 ```
 
-**Frontend** (needs Node.js LTS — **not currently installed on this machine**):
+**Frontend** (Node 24.18.0 / npm 11.16.0 verified 2026-07-16):
 
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev        # http://localhost:5173, proxies /api to the backend on :8000
+npm run typecheck
+npm run build
 ```
+
+Run the backend at the same time — the dev server proxies `/api` to `127.0.0.1:8000`.
+
+## Verify in the real app, not just in tests
+
+Both bugs found in this project so far were invisible to the test suite and obvious the
+moment the actual app ran:
+
+1. SQLite connections crossing FastAPI's threadpool (110 green tests, died on request #1).
+2. Concurrent first requests racing on connection setup (green tests, 500 on first page
+   load).
+
+Both were concurrency at the process boundary, which unit tests structurally don't
+exercise. **Load the page before you call it done.**
+
+`gh` CLI is installed for PRs. If a command needs auth, run `gh auth login` yourself —
+tooling should never be handed your credentials.
