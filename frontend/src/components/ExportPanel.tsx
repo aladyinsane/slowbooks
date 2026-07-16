@@ -15,7 +15,7 @@ export function ExportPanel() {
   return (
     <section className="export" aria-labelledby="export-heading">
       <h2 id="export-heading">Your books are yours</h2>
-      <p>
+      <p className="lede">
         Take them whenever you like. No subscription check, no export limits, and nothing
         here needs SlowBooks to open it.
       </p>

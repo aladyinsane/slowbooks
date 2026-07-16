@@ -38,7 +38,8 @@ rest mean anything.
       lossless table dumps, an accountant-readable general ledger, a README that explains
       itself, plus a raw .db download. See [ADR 0008](../decisions/0008-export-is-a-feature-not-a-debug-tool.md).
 - [x] React UI — transaction categorization grid (the screen the product is about)
-- [ ] Visual design pass — calm/document-like direction chosen 2026-07-16
+- [x] Visual design pass — calm/document-like ([design.md](design.md)), light + dark,
+      contrast measured against WCAG AA in both
 
 ## v0.2 — Trustworthy books
 

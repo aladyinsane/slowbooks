@@ -1,244 +1,489 @@
-/* Plain on purpose. The visual design pass hasn't happened; decoration would hide that.
-   The one place styling is doing real work is the badges, because ADR 0006 turns on a
-   guess and a taught rule being visually distinguishable at a glance. */
+/*
+ * SlowBooks — calm, document-like.
+ *
+ * The reasoning lives in docs/product/design.md; this file is the source of truth for
+ * values. Two ideas run through everything:
+ *
+ *   1. This is a document, not an app. Hairline rules and typography, not cards and
+ *      shadows. Financial records earn trust by looking like records.
+ *   2. Colour means something or it isn't here. The palette is ink on paper; every hue
+ *      that survives is doing semantic work.
+ */
+
+/* ---------------------------------------------------------------- tokens */
+
 :root {
-  --fg: #1a1a1a;
-  --muted: #6b6b6b;
-  --border: #e2e2e2;
-  --bg: #ffffff;
-  --accent: #1f6feb;
-  --warn-bg: #fff8e5;
-  --warn-border: #d9a441;
-  --warn-fg: #7a5200;
-  --bad: #cf222e;
-  --ok: #1a7f37;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: var(--fg);
-  background: var(--bg);
+  /* Ink: three weights of the same idea, not three colours.
+     --ink-muted is darker than it looks like it wants to be: labels are 11px, which is
+     normal text for contrast purposes, so it needs 4.5:1 on --paper. The prettier
+     #7d7970 measured 4.26 and failed. Checked, not eyeballed. */
+  --ink: #1f1d1a;
+  --ink-soft: #4a4741;
+  --ink-muted: #736f66;
+
+  /* Paper, very slightly warm. Pure #fff is a screen; paper is a document. */
+  --paper: #fdfdfb;
+  --paper-sunk: #f7f6f3;
+  --paper-raised: #ffffff;
+
+  /* Hairlines are the main structural device, so there are two weights of them. */
+  --rule: #e6e3dd;
+  --rule-strong: #cfcbc3;
+
+  /* Semantic. Not "good" and "bad" -- an expense is not a failure. */
+  --accent: #2f5ea8;
+  --accent-soft: #eef3fb;
+  --positive: #2e6b46;
+  --positive-soft: #eff6f1;
+  --negative: #a33a32;
+  --negative-soft: #fbf0ef;
+  --caution: #8a6116;
+  --caution-soft: #fdf6e6;
+  --caution-rule: #d9bc7a;
+
+  --focus: #2f5ea8;
+
+  /* 4px base. Anything not on the scale is a mistake, not a nuance. */
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2rem;
+  --s7: 3rem;
+
+  --measure: 42rem;   /* prose we actually want read */
+  --radius: 4px;      /* barely there; enough to not look like a 1998 table */
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+
+  color-scheme: light dark;
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; }
+/*
+ * Dark mode is a real reversal, not an inverted filter. Paper becomes warm near-black,
+ * and the semantic hues are re-picked for a dark ground -- reusing the light amber would
+ * leave it unreadable, quietly breaking ADR 0006, whose entire point is that the badge
+ * cannot be missed.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #eae7e1;
+    --ink-soft: #b6b2aa;
+    --ink-muted: #8a867e;
 
-main {
-  max-width: 68rem;
-  margin: 0 auto;
-  padding: 2rem 1.5rem 4rem;
+    --paper: #1a1917;
+    --paper-sunk: #211f1d;
+    --paper-raised: #232120;
+
+    --rule: #34312d;
+    --rule-strong: #4a4640;
+
+    --accent: #8fb3e8;
+    --accent-soft: #1e2734;
+    --positive: #7cc79a;
+    --positive-soft: #17251c;
+    --negative: #e0837a;
+    --negative-soft: #2a1b19;
+    --caution: #e0b969;
+    --caution-soft: #2a2317;
+    --caution-rule: #6b5626;
+
+    --focus: #8fb3e8;
+  }
 }
 
-h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
-.tagline { color: var(--muted); margin: 0 0 2rem; }
+/* ---------------------------------------------------------------- base */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* Keyboard-heavy task. Hiding focus to look tidier would be choosing our aesthetics
+   over someone's ability to use the thing. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+h1, h2, h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
 
 code {
-  background: #f3f3f3;
-  padding: 0.05em 0.3em;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.875em;
+  background: var(--paper-sunk);
+  padding: 0.1em 0.35em;
   border-radius: 3px;
-  font-size: 0.9em;
 }
 
-/* ---------- import ---------- */
+/* Money, everywhere. Columns of figures that don't align are easy to misread, and
+   misreading is the failure this product exists to reduce. */
+.num,
+.figure,
+td.date,
+.status-table td,
+.warn-box li {
+  font-variant-numeric: tabular-nums;
+}
 
-.import {
+/* ---------------------------------------------------------------- layout */
+
+main {
+  max-width: 70rem;
+  margin: 0 auto;
+  padding: var(--s6) var(--s5) var(--s7);
+}
+
+header {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  margin-bottom: 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--rule-strong);
+  margin-bottom: var(--s6);
 }
-.import label { font-weight: 600; }
 
-.summary { color: var(--muted); font-size: 0.9rem; }
-.posted {
-  color: var(--ok);
+header h1 {
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}
+
+.tagline {
+  margin: var(--s1) 0 0;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.ledger-state {
+  margin: 0;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.ledger-state .ok,
+.ledger-state .bad { font-weight: 600; }
+
+/* A section is separated by space and a hairline, never by a box. A border is a claim
+   that things inside belong together; usually that claim is false. */
+section {
+  margin-bottom: var(--s7);
+}
+
+section > h2 {
+  font-size: 0.9375rem;
+  margin-bottom: var(--s1);
+}
+
+.lede {
+  margin: 0 0 var(--s4);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  max-width: var(--measure);
+}
+
+/* Labels are small, quiet, and get out of the way. The value is the point. */
+.label,
+.status-table th,
+.grid th,
+.result dt,
+.export-options dt {
+  font-size: 0.6875rem;
   font-weight: 600;
-  border-left: 3px solid var(--ok);
-  padding-left: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
 }
 
-.status { border: 1px solid var(--border); border-radius: 6px; padding: 1rem; }
-.bad-box { border-color: var(--bad); color: var(--bad); margin-bottom: 1rem; }
-.ok { color: var(--ok); font-weight: 600; }
-.bad { color: var(--bad); font-weight: 600; }
-
-/* ---------- starter-rule warning (ADR 0006) ---------- */
-
-.banner {
-  border: 1px solid var(--warn-border);
-  border-left-width: 4px;
-  background: var(--warn-bg);
-  border-radius: 6px;
-  padding: 1rem 1.25rem;
-  margin: 1rem 0;
-}
-.banner h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
-.banner p { margin: 0 0 0.75rem; font-size: 0.9rem; line-height: 1.5; }
-.banner .warn { color: var(--warn-fg); font-weight: 500; }
-.banner-actions { display: flex; gap: 0.5rem; }
+/* ---------------------------------------------------------------- controls */
 
 button {
   font: inherit;
-  padding: 0.4rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: #fff;
+  font-size: 0.8125rem;
+  padding: var(--s2) var(--s4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
   cursor: pointer;
 }
-button:hover:not(:disabled) { border-color: var(--muted); }
-button:disabled { opacity: 0.55; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:hover:not(:disabled) { border-color: var(--ink-muted); }
+button:disabled { opacity: 0.45; cursor: default; }
 
-/* ---------- grid ---------- */
-
-.grid {
-  width: 100%;
-  border-collapse: collapse;
-  margin-top: 1rem;
-  font-size: 0.9rem;
+/* One primary action per view. If two things are primary, neither is. */
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 500;
 }
-.grid th, .grid td {
-  text-align: left;
-  padding: 0.5rem 0.6rem;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
+@media (prefers-color-scheme: dark) {
+  button.primary { color: var(--paper); }
 }
-.grid th {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-.grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.grid .date { white-space: nowrap; color: var(--muted); }
-.grid .desc { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grid .out { color: var(--bad); }
-.grid .in { color: var(--ok); }
-.grid tr.dupe { background: #fafafa; color: var(--muted); }
-.grid select { font: inherit; padding: 0.25rem; max-width: 15rem; }
-
-/* ---------- badges ---------- */
-
-.badge {
-  display: inline-block;
-  font-size: 0.7rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid;
-  white-space: nowrap;
-}
-/* Deliberately the loudest thing on the row: this is us admitting we guessed. */
-.badge-starter { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
-.badge-yours   { background: #eef6ff; border-color: #9dc7f5; color: #14508c; }
-.badge-review  { background: #f3f3f3; border-color: var(--border); color: var(--muted); }
-.badge-dupe    { background: #f3f3f3; border-color: var(--border); color: var(--muted); margin-left: 0.4rem; }
-
-/* ---------- footer ---------- */
-
-footer {
-  margin-top: 2rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-/* ---------- transfers (ADR 0007) ---------- */
-
-.grid tr.transfer { background: #f7fbff; }
-.transfer-cell { font-size: 0.85rem; }
-.transfer-cell .note { color: var(--muted); }
-.badge-transfer { background: #eef6ff; border-color: #9dc7f5; color: #14508c; }
 
 button.link {
   border: none;
   background: none;
-  padding: 0 0 0 0.5rem;
-  font-size: 0.7rem;
-  color: var(--muted);
+  padding: 0 0 0 var(--s2);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
   text-decoration: underline;
-  cursor: pointer;
+  text-underline-offset: 2px;
 }
 button.link:hover { color: var(--accent); }
 
-/* ---------- reconciliation (ADR 0009) ---------- */
-
-.reconcile {
-  margin-top: 2.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--border);
+select,
+input[type="text"],
+input[type="date"],
+input[type="file"] {
+  font: inherit;
+  font-size: 0.8125rem;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
 }
-.reconcile h2 { font-size: 1rem; margin: 0 0 0.35rem; }
-.reconcile .lede { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.9rem; max-width: 42rem; }
 
-.status-table { border-collapse: collapse; font-size: 0.85rem; margin-bottom: 1.25rem; min-width: 24rem; }
+/* ---------------------------------------------------------------- import */
+
+.import-section { margin-bottom: var(--s6); }
+
+.import {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+  padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.8125rem;
+}
+.import label { color: var(--ink-muted); font-weight: 500; }
+
+.summary {
+  margin: var(--s4) 0 0;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.posted {
+  margin: var(--s4) 0 0;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--positive);
+  color: var(--positive);
+  font-size: 0.8125rem;
+}
+
+.status { border: 1px solid var(--rule); border-radius: var(--radius); padding: var(--s4); }
+.bad-box {
+  border-color: var(--negative);
+  background: var(--negative-soft);
+  color: var(--negative);
+  margin-bottom: var(--s4);
+  font-size: 0.8125rem;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius);
+}
+.ok  { color: var(--positive); }
+.bad { color: var(--negative); }
+.muted { color: var(--ink-muted); }
+
+/* ---------------------------------------------------------------- grid */
+
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--s4);
+  font-size: 0.8125rem;
+}
+.grid th {
+  text-align: left;
+  padding: 0 var(--s3) var(--s2) 0;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.grid td {
+  padding: var(--s2) var(--s3) var(--s2) 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+.grid .num { text-align: right; white-space: nowrap; padding-right: var(--s4); }
+.grid .date { white-space: nowrap; color: var(--ink-muted); }
+.grid .desc {
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grid .out { color: var(--negative); }
+.grid .in  { color: var(--positive); }
+.grid tr.dupe { color: var(--ink-muted); }
+.grid tr.transfer { background: var(--paper-sunk); }
+.grid select { max-width: 16rem; }
+
+.transfer-cell { font-size: 0.8125rem; }
+.transfer-cell .note { color: var(--ink-muted); }
+
+/* ---------------------------------------------------------------- badges */
+
+/* Text as well as colour, always: colour is never the only signal. */
+.badge {
+  display: inline-block;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+/* Amber is the colour of "we're not sure" -- and it appears nowhere else, which is what
+   makes it readable at a glance (ADR 0006). */
+.badge-starter  { background: var(--caution-soft); border-color: var(--caution-rule); color: var(--caution); }
+.badge-yours    { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.badge-transfer { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.badge-review   { background: var(--paper-sunk); border-color: var(--rule-strong); color: var(--ink-muted); }
+.badge-dupe     { background: var(--paper-sunk); border-color: var(--rule-strong); color: var(--ink-muted); margin-left: var(--s2); }
+
+/* ---------------------------------------------------------------- starter-rule banner */
+
+/* A decision. Decisions get room -- whitespace is what makes someone slow down. */
+.banner {
+  border: 1px solid var(--caution-rule);
+  border-left-width: 3px;
+  background: var(--caution-soft);
+  border-radius: var(--radius);
+  padding: var(--s4) var(--s5);
+  margin: var(--s4) 0;
+  max-width: var(--measure);
+}
+.banner h2 { font-size: 0.9375rem; margin-bottom: var(--s2); }
+.banner p { margin: 0 0 var(--s3); font-size: 0.8125rem; line-height: 1.55; color: var(--ink-soft); }
+.banner .warn { color: var(--caution); }
+.banner code { background: rgba(0, 0, 0, 0.05); }
+.banner-actions { display: flex; gap: var(--s2); margin-top: var(--s4); }
+
+/* ---------------------------------------------------------------- reconciliation */
+
+.status-table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  margin-bottom: var(--s5);
+  min-width: 26rem;
+}
 .status-table th {
-  text-align: left; font-size: 0.7rem; text-transform: uppercase;
-  letter-spacing: 0.04em; color: var(--muted); font-weight: 600;
-  padding: 0 1.25rem 0.3rem 0;
+  text-align: left;
+  padding: 0 var(--s5) var(--s2) 0;
+  border-bottom: 1px solid var(--rule-strong);
 }
-.status-table td { padding: 0.3rem 1.25rem 0.3rem 0; border-top: 1px solid var(--border); }
-.muted { color: var(--muted); }
+.status-table td {
+  padding: var(--s2) var(--s5) var(--s2) 0;
+  border-bottom: 1px solid var(--rule);
+}
 
 .reconcile-form {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: var(--s3);
   flex-wrap: wrap;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
+  padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--rule);
 }
-.reconcile-form label { color: var(--muted); }
-.reconcile-form input, .reconcile-form select { font: inherit; padding: 0.3rem 0.4rem; }
-.reconcile-form input[type="text"] { width: 8rem; text-align: right; font-variant-numeric: tabular-nums; }
-.field-error { color: var(--bad); font-size: 0.75rem; }
+.reconcile-form label { color: var(--ink-muted); font-weight: 500; }
+.reconcile-form input[type="text"] {
+  width: 7rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.field-error { color: var(--negative); font-size: 0.75rem; }
 
 .result {
-  margin-top: 1rem;
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--border);
-  border-left-width: 4px;
-  border-radius: 6px;
-  max-width: 42rem;
+  margin-top: var(--s4);
+  padding: var(--s4) var(--s5);
+  border: 1px solid var(--rule);
+  border-left-width: 3px;
+  border-radius: var(--radius);
+  max-width: var(--measure);
 }
-.result.match { border-left-color: var(--ok); background: #f4fbf6; }
-.result.gap   { border-left-color: var(--warn-border); background: var(--warn-bg); }
-.result dl { display: flex; gap: 2.5rem; margin: 0 0 0.75rem; }
-.result dt { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.result dd { margin: 0.1rem 0 0; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-.result p { margin: 0 0 0.75rem; font-size: 0.85rem; line-height: 1.5; }
-.result .hint { color: var(--warn-fg); margin-bottom: 0; }
+.result.match { border-left-color: var(--positive); background: var(--positive-soft); }
+.result.gap   { border-left-color: var(--caution-rule); background: var(--caution-soft); }
+.result dl { display: flex; gap: var(--s6); margin: 0 0 var(--s4); }
+.result div { display: flex; flex-direction: column; }
+.result dd {
+  margin: var(--s1) 0 0;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.result p { margin: 0 0 var(--s3); font-size: 0.8125rem; line-height: 1.55; color: var(--ink-soft); }
+.result .hint { color: var(--caution); margin-bottom: 0; }
 
 .warn-box {
-  border: 1px solid var(--warn-border);
-  border-left-width: 4px;
-  background: var(--warn-bg);
-  border-radius: 6px;
-  padding: 0.9rem 1.25rem;
-  margin-bottom: 1.25rem;
-  font-size: 0.85rem;
-  max-width: 42rem;
+  border: 1px solid var(--caution-rule);
+  border-left-width: 3px;
+  background: var(--caution-soft);
+  border-radius: var(--radius);
+  padding: var(--s3) var(--s4);
+  margin-bottom: var(--s5);
+  font-size: 0.8125rem;
+  max-width: var(--measure);
 }
-.warn-box ul { margin: 0.5rem 0; padding-left: 1.2rem; }
-.warn-box li { font-variant-numeric: tabular-nums; }
-.warn-box p { margin: 0; color: var(--warn-fg); }
+.warn-box ul { margin: var(--s2) 0; padding-left: var(--s4); }
+.warn-box p { margin: 0; color: var(--caution); }
 
-/* ---------- export (ADR 0008) ---------- */
+/* ---------------------------------------------------------------- export */
 
-.export {
-  margin-top: 2.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--border);
+.export > p {
+  margin: 0 0 var(--s4);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  max-width: var(--measure);
 }
-.export h2 { font-size: 1rem; margin: 0 0 0.35rem; }
-.export > p { margin: 0 0 1rem; color: var(--muted); font-size: 0.9rem; max-width: 42rem; }
+.export-options { margin: 0; display: grid; gap: var(--s4); }
+.export-options > div { max-width: var(--measure); }
+.export-options dt { margin-bottom: var(--s1); text-transform: none; letter-spacing: 0; font-size: 0.8125rem; }
+.export-options dt a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.export-options dt a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.export-options dd { margin: 0; color: var(--ink-muted); font-size: 0.8125rem; line-height: 1.5; }
 
-.export-options { margin: 0; display: grid; gap: 0.9rem; }
-.export-options > div { max-width: 42rem; }
-.export-options dt { margin-bottom: 0.15rem; }
-.export-options dt a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 0.9rem; }
-.export-options dt a:hover { text-decoration: underline; }
-.export-options dd { margin: 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
+/* ---------------------------------------------------------------- footer */
+
+footer {
+  margin-top: var(--s6);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--rule-strong);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+/* Someone doing their books at night, or on a laptop on a train. */
+@media (max-width: 40rem) {
+  main { padding: var(--s4) var(--s3) var(--s6); }
+  header { flex-direction: column; gap: var(--s1); }
+  .grid .desc { max-width: 10rem; }
+  .result dl { flex-direction: column; gap: var(--s3); }
+}
+
+/* Bookkeeping is bulk repetition: a 200ms transition times 200 rows is 40 seconds of
+   someone's life (principle 3). Nothing in the bulk path animates. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

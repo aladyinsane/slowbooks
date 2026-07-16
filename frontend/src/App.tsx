@@ -148,18 +148,33 @@ export function App() {
   return (
     <main>
       <header>
-        <h1>SlowBooks</h1>
-        <p className="tagline">Simple accounting software that doesn&rsquo;t suck to use.</p>
+        <div>
+          <h1>SlowBooks</h1>
+          <p className="tagline">Simple accounting software that doesn&rsquo;t suck to use.</p>
+        </div>
+        {/* The ledger's health belongs at the top, not buried in a footer: it's the one
+            fact that qualifies everything else on the page. */}
+        <p className="ledger-state">
+          <span className={balanced ? "ok" : "bad"}>
+            {balanced === null ? "checking…" : balanced ? "Ledger balanced" : "LEDGER OUT OF BALANCE"}
+          </span>
+          <span className="muted"> · {accounts.length} accounts</span>
+        </p>
       </header>
 
       {error && (
-        <div className="status bad-box" role="alert">
+        <div className="bad-box" role="alert">
           <strong>Something went wrong:</strong> {error}
         </div>
       )}
 
-      <section className="import">
-        <label htmlFor="account">Import a statement into</label>
+      <section className="import-section" aria-labelledby="import-heading">
+        <h2 id="import-heading">Import a statement</h2>
+        <p className="lede">
+          A CSV from your bank, card or loan account. Nothing is recorded until you say so.
+        </p>
+        <div className="import">
+        <label htmlFor="account">Into</label>
         <select
           id="account"
           value={accountId ?? ""}
@@ -183,6 +198,7 @@ export function App() {
             event.target.value = ""; // let the same file be re-picked after a fix
           }}
         />
+        </div>
       </section>
 
       {summary && (
@@ -226,11 +242,7 @@ export function App() {
       <ExportPanel />
 
       <footer>
-        Ledger:{" "}
-        <span className={balanced ? "ok" : "bad"}>
-          {balanced === null ? "checking…" : balanced ? "balanced" : "OUT OF BALANCE"}
-        </span>{" "}
-        · {accounts.length} accounts
+        Your books live in a file on this computer. Nothing here is sent anywhere.
       </footer>
     </main>
   );
