@@ -68,9 +68,9 @@ export function App() {
     }
   }
 
-  async function categorize(stagedId: number, newAccountId: number) {
-    // Optimistic: principle 3 is about the 200th row feeling instant, not the first.
-    // Reverted below if the server disagrees.
+  async function categorize(stagedId: number, newAccountId: number | null) {
+    // A draft, not a posting. Optimistic because principle 3 is about the 200th row
+    // feeling instant; reverted below if the server disagrees.
     const previous = rows;
     setRows((current) =>
       current.map((row) =>
@@ -78,30 +78,18 @@ export function App() {
           ? {
               ...row,
               suggested_account_id: newAccountId,
-              // The user just made this call, so it is no longer our guess.
+              // The user just made this call, so it is no longer our guess (ADR 0006).
               is_starter_rule: false,
-              reason: "you chose this",
+              reason: newAccountId ? "you chose this category" : null,
             }
           : row,
       ),
     );
     setPendingIds((ids) => new Set(ids).add(stagedId));
+    setPosted(null);
 
     try {
-      await api.postStaged(stagedId, newAccountId);
-      const chosen = accounts.find((a) => a.id === newAccountId);
-      if (chosen?.is_statement_account && summary) {
-        // A transfer settles its counterpart too (ADR 0007), so more than this row
-        // changed. Patching locally would leave the other side stale and lying.
-        setRows(await api.listStaged(summary.batch_id));
-      } else {
-        setRows((current) =>
-          current.map((row) =>
-            row.id === stagedId ? { ...row, status: "posted" as const } : row,
-          ),
-        );
-      }
-      await refreshHealth();
+      await api.categorize(stagedId, newAccountId);
     } catch (err) {
       setRows(previous);
       setError((err as Error).message);
@@ -114,6 +102,26 @@ export function App() {
     }
   }
 
+  async function commit() {
+    if (!summary) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.postBatch(summary.batch_id);
+      setPosted(
+        result.still_pending === 0
+          ? `Recorded ${result.posted} transaction${result.posted === 1 ? "" : "s"}.`
+          : `Recorded ${result.posted}. ${result.still_pending} still need a category.`,
+      );
+      setRows(await api.listStaged(summary.batch_id));
+      await refreshHealth();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function acceptAll() {
     if (!summary) return;
     setBusy(true);
@@ -122,7 +130,7 @@ export function App() {
       // re-warning them about rules they just accepted would be noise.
       await api.acknowledgeStarterRules();
       const result = await api.postBatch(summary.batch_id);
-      setPosted(`Posted ${result.posted}. ${result.still_pending} still need a category.`);
+      setPosted(`Recorded ${result.posted}. ${result.still_pending} still need a category.`);
       setRows(await api.listStaged(summary.batch_id));
       setShowBanner(false);
       await refreshHealth();
@@ -144,6 +152,14 @@ export function App() {
       setBusy(false);
     }
   }
+
+  // A row is ready when it has a category (or is a matched transfer, which needs none)
+  // and hasn't been recorded yet. Duplicates are excluded: they're flagged for a reason.
+  const draftRows = rows.filter((r) => r.status === "pending");
+  const readyToRecord = draftRows.filter(
+    (r) => r.suggested_account_id !== null || r.is_transfer,
+  ).length;
+  const stillNeeded = draftRows.length - readyToRecord;
 
   return (
     <main>
@@ -228,13 +244,37 @@ export function App() {
       {posted && <p className="posted">{posted}</p>}
 
       {rows.length > 0 && (
-        <TransactionGrid
-          rows={rows}
-          accounts={accounts}
-          onCategorize={categorize}
-          onUnlinkTransfer={unlinkTransfer}
-          pendingIds={pendingIds}
-        />
+        <>
+          <TransactionGrid
+            rows={rows}
+            accounts={accounts}
+            onCategorize={categorize}
+            onUnlinkTransfer={unlinkTransfer}
+            pendingIds={pendingIds}
+          />
+
+          {/* The commit step. Nothing above this line has touched the ledger, so the
+              user can change anything until they press it (ADR 0004). */}
+          {readyToRecord > 0 || stillNeeded > 0 ? (
+            <div className="commit-bar">
+              <p>
+                <strong>
+                  {readyToRecord} ready to record
+                  {stillNeeded > 0 && `, ${stillNeeded} still need a category`}
+                </strong>
+                <span className="note">
+                  {" "}
+                  · nothing is recorded until you press the button
+                </span>
+              </p>
+              <button className="primary" disabled={busy || readyToRecord === 0} onClick={commit}>
+                {busy
+                  ? "Recording…"
+                  : `Record ${readyToRecord} transaction${readyToRecord === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
 
       <ReconcilePanel />

@@ -48,7 +48,10 @@ def list_accounts(conn=Depends(get_db)):
          "normal_balance": a.normal_balance,
          # Drives both the import target list and the transfer targets, replacing the
          # frontend's old code-prefix guess (ADR 0007).
-         "is_statement_account": a.is_statement_account}
+         "is_statement_account": a.is_statement_account,
+         # Shown where the category is chosen. "What does a card payment go to?" is a
+         # fair question and the answer belongs next to the answer, not in a help page.
+         "guidance": a.description}
         for a in accounts.list_all(conn)
     ]
 
@@ -158,6 +161,24 @@ def unlink_transfer(staged_id: int, conn=Depends(get_db)):
     week look exactly like a transfer, and the user is the one who knows.
     """
     transfers.unlink(conn, staged_id)
+
+
+class CategorizeIn(BaseModel):
+    # None clears the category: "actually, I don't know yet".
+    account_id: int | None = None
+
+
+@router.patch("/staged/{staged_id}", tags=["import"])
+def categorize_staged(staged_id: int, payload: CategorizeIn, conn=Depends(get_db)):
+    """Choose a category without posting anything (ADR 0004's draft zone).
+
+    Separate from /post on purpose. Choosing is reversible; posting is not.
+    """
+    try:
+        posting.choose_category(conn, staged_id, payload.account_id)
+    except posting.PostingError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"id": staged_id, "account_id": payload.account_id}
 
 
 class PostStagedIn(BaseModel):

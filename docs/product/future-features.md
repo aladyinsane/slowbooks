@@ -80,6 +80,21 @@ single-user. Would need the sync layer from ADR 0001's "revisit when."
 
 ---
 
+### Smarter category search
+The picker matches whole words against an account's name and its guidance, with stopwords
+dropped. Two known misses:
+
+- **No stemming.** "paid the card" finds nothing; "pay the card" works, because *pay*
+  happens to be a substring of *Paying*. A user who types the past tense gets told we
+  have no such category.
+- **No synonyms.** We mitigate this by *writing the guidance in the words people
+  actually say* ("gas … car, van or truck" rather than "fuel … vehicles"), which is
+  better writing regardless. But it only covers what we thought of.
+
+Both are only worth solving if real users hit them. A stemmer is a dependency and a
+synonym table is a maintenance burden; better guidance copy is free and helps anyway.
+The CPA review (§5) may be the cheapest source of the right vocabulary.
+
 ## Known risks in shipped features
 
 Not feature ideas — things we shipped with a soft spot we chose to accept, recorded so

@@ -22,6 +22,8 @@ export interface Account {
    * Receivable and Equipment as transfer targets.
    */
   is_statement_account: boolean;
+  /** One plain sentence explaining what belongs here. Shown at the moment of choosing. */
+  guidance: string | null;
 }
 
 export interface StagedTransaction {
@@ -181,6 +183,17 @@ export const api = {
 
   listStaged: (batchId: number) =>
     request<StagedTransaction[]>(`/imports/${batchId}/transactions`),
+
+  /**
+   * Choose a category WITHOUT posting (ADR 0004's draft zone). Reversible; the grid
+   * used to post on selection, which froze a mis-click into an immutable entry.
+   */
+  categorize: (stagedId: number, accountId: number | null) =>
+    request<{ id: number; account_id: number | null }>(`/staged/${stagedId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id: accountId }),
+    }),
 
   postStaged: (stagedId: number, accountId?: number) =>
     request<{ entry_id: number }>(`/staged/${stagedId}/post`, {

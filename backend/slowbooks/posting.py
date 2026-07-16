@@ -69,6 +69,46 @@ def _settle_transfer_counterpart(
     )
 
 
+def choose_category(
+    conn: sqlite3.Connection, staged_id: int, account_id: int | None
+) -> None:
+    """Set (or clear) a staged row's category without touching the ledger.
+
+    This is the draft zone ADR 0004 designed and the UI originally skipped: the grid
+    posted on selection, so a mis-click became an immutable journal entry that could
+    only be undone by a reversal. Nothing here is a financial fact yet, so the user can
+    change their mind as often as they like -- immutability starts at posting, which is
+    where it means something.
+
+    Passing None clears the category, which is how someone says "actually I don't know."
+    """
+    row = conn.execute(
+        "SELECT id, account_id, status FROM staged_transactions WHERE id = ?", (staged_id,)
+    ).fetchone()
+    if row is None:
+        raise PostingError(f"no staged transaction with id {staged_id}")
+    if row["status"] == "posted":
+        raise PostingError(
+            "this transaction is already posted; void it if it needs to change"
+        )
+    if account_id is not None and account_id == row["account_id"]:
+        raise PostingError("a transaction cannot be categorized to its own bank account")
+    if account_id is not None:
+        exists = conn.execute(
+            "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+        ).fetchone()
+        if exists is None:
+            raise PostingError(f"no account with id {account_id}")
+
+    conn.execute(
+        """UPDATE staged_transactions
+              SET suggested_account_id = ?, suggested_rule_id = NULL,
+                  suggested_reason = ?
+            WHERE id = ?""",
+        (account_id, "you chose this category" if account_id else None, staged_id),
+    )
+
+
 def post_staged(
     conn: sqlite3.Connection,
     staged_id: int,
