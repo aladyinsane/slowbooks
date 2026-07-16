@@ -7,6 +7,10 @@ failure mode we diagnosed in QuickBooks.
 
 Killing something is a valid outcome. Record it here when it happens.
 
+Also see [Known risks in shipped features](#known-risks-in-shipped-features) near the
+bottom — soft spots we shipped on purpose, recorded so we revisit them deliberately
+instead of rediscovering them through a confused user.
+
 ---
 
 ## Strong candidates
@@ -73,6 +77,50 @@ FreshBooks owns this segment convincingly.
 ### Mobile app
 Real need (photograph a receipt at the restaurant), but conflicts hard with local-first
 single-user. Would need the sync layer from ADR 0001's "revisit when."
+
+---
+
+## Known risks in shipped features
+
+Not feature ideas — things we shipped with a soft spot we chose to accept, recorded so
+they're revisited deliberately rather than rediscovered by a confused user.
+
+### Badge fatigue on the starter-rule warning
+*From [ADR 0006](../decisions/0006-starter-rules-announce-themselves.md). Raised in review
+of PR #3, 2026-07-16.*
+
+Every starter-rule suggestion is badged `starter rule` so the user knows it's a guess. But
+on **import #1 nearly every categorized row is a starter guess**, so the badge is on almost
+every row — and a signal that fires everywhere isn't a signal. The exact scroll-past
+behavior ADR 0006 exists to prevent could reassert itself against our own warning.
+
+**Partly self-correcting.** User rules outrank builtins, so badges disappear as the user
+teaches the system. Import #1 is badge-heavy; by month three it should be sparse and
+meaningful. The mechanism is designed to fade.
+
+**Why we shipped it anyway.** The alternative on day one is a silent wrong number. A noisy
+warning beats no warning; we just shouldn't assume noisy is the finished state.
+
+**If it becomes a real problem**, the honest fix is to let the *banner* carry the weight and
+quiet the per-row badge — **not** to remove the distinction between a guess and a taught
+rule. That distinction is the whole point; only its presentation is negotiable.
+
+Other options if we get there:
+- Badge only the *first* row per merchant, since the guess is per-merchant, not per-row.
+- Sort starter guesses to the top on first import so review is a block of work with an end,
+  rather than a scan of the whole file.
+- Group the grid by merchant so one decision covers twenty rows (this is really the
+  rule-suggestion feature from v0.3 wearing a different hat).
+
+**What tells us it's happening:** the override rate on starter suggestions.
+
+- High override rate → the pack is miscalibrated for real users. Fixable, and honestly the
+  *better* outcome — it means people are reading the badges.
+- **Near-zero override rate → more worrying**, not less. It probably means the badge is
+  being ignored and guesses are being rubber-stamped. A number nobody checks is exactly the
+  failure this was built to prevent, and it would look like success on every metric.
+
+Needs real usage data. Blocked on having users.
 
 ---
 
