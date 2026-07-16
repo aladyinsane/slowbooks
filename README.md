@@ -1,2 +1,81 @@
-# slowbooks
-Simple accounting software that doesn't suck to use
+# SlowBooks
+
+Simple accounting software that doesn't suck to use.
+
+Small-business accounting built around one idea: **the books belong to the person who
+keeps them.** One SQLite file on your own disk, GAAP-correct double-entry underneath,
+plain language on top, and no subscription that can hold your data hostage.
+
+## Why
+
+QuickBooks is the industry standard and is widely disliked — for its accreted UI, 3–10
+second page loads, ~70% price increases, constant upselling, and forced migration off
+Desktop. The alternatives don't fix the root problem: even Xero, the best-liked of them,
+[cannot make local backups of your data](docs/research/competitive-landscape.md).
+
+The full diagnosis is in [docs/research/quickbooks-pain-points.md](docs/research/quickbooks-pain-points.md),
+and the principles it produced are in [docs/product/principles.md](docs/product/principles.md).
+
+## Status
+
+**v0.1, backend working.** Import → categorize → post → reports runs end to end with 110
+passing tests. The React UI is a stub — Node.js isn't installed on the dev machine yet.
+
+| | |
+|---|---|
+| ✅ Double-entry ledger, balance enforced by SQLite trigger | ✅ P&L, Balance Sheet, Trial Balance |
+| ✅ CSV import (dialect sniffing, duplicate detection) | ✅ Deterministic rules + starter pack |
+| ✅ Default GAAP-shaped chart of accounts | ✅ Void-by-reversal audit trail |
+| ⬜ React categorization grid | ⬜ Bank reconciliation, transfer detection, export |
+
+Not production software. It has not been reviewed by a CPA. Don't file taxes with it yet.
+
+## Quick start
+
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\activate          # Windows;  source .venv/bin/activate elsewhere
+pip install -e ".[dev]"
+pytest                           # 110 tests, ~1s
+uvicorn slowbooks.main:app --reload
+```
+
+Then open <http://localhost:8000/docs> for the API, and try a sample statement:
+
+```bash
+curl -F "file=@sample-data/chase-checking-jan2026.csv" \
+     "http://localhost:8000/api/imports?account_id=1"
+```
+
+Your books live at `~/slowbooks.db`. Copy it anywhere; it's yours. Override with
+`SLOWBOOKS_DB`.
+
+Frontend (**needs Node.js LTS, not yet installed**):
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+## Layout
+
+```
+backend/        FastAPI + SQLite. The ledger, import, rules, reports.
+frontend/       React + TypeScript (Vite). Stub for now.
+docs/
+  research/     QuickBooks pain points, competitors, GAAP, core features
+  decisions/    ADRs — why things are the way they are
+  product/      Principles, roadmap, parking lot
+  engineering/  Architecture, dev workflow
+sample-data/    Fictional bank/card statements for testing
+```
+
+Start with [docs/README.md](docs/README.md).
+
+## The rules that don't bend
+
+1. **No `float` anywhere near money.** Integer cents, always ([ADR 0003](docs/decisions/0003-money-as-integer-minor-units.md)).
+2. **Never edit a posted journal entry.** Reverse it ([ADR 0004](docs/decisions/0004-double-entry-immutable-ledger.md)).
+3. **Never break `Assets = Liabilities + Equity`.**
+
+See [docs/engineering/contributing.md](docs/engineering/contributing.md).
