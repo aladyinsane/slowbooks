@@ -161,3 +161,20 @@ button.link {
   cursor: pointer;
 }
 button.link:hover { color: var(--accent); }
+
+/* ---------- export (ADR 0008) ---------- */
+
+.export {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+.export h2 { font-size: 1rem; margin: 0 0 0.35rem; }
+.export > p { margin: 0 0 1rem; color: var(--muted); font-size: 0.9rem; max-width: 42rem; }
+
+.export-options { margin: 0; display: grid; gap: 0.9rem; }
+.export-options > div { max-width: 42rem; }
+.export-options dt { margin-bottom: 0.15rem; }
+.export-options dt a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+.export-options dt a:hover { text-decoration: underline; }
+.export-options dd { margin: 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }

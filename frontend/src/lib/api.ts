@@ -151,6 +151,14 @@ export const api = {
       if (!r.ok) throw new Error(`could not unlink transfer: ${r.status}`);
     }),
 
+  /**
+   * Download URLs rather than fetch() calls: the browser's own download machinery
+   * handles the file, so we don't buffer a whole archive in JS just to hand it back.
+   */
+  exportZipUrl: `${BASE}/export/zip`,
+  exportDatabaseUrl: `${BASE}/export/database`,
+  exportJsonUrl: `${BASE}/export/json`,
+
   starterRulesAcknowledged: () =>
     request<{ acknowledged: boolean }>("/settings/starter-rules-acknowledged"),
 

@@ -8,11 +8,21 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from slowbooks import accounts, categorize, ledger, posting, reports, settings, transfers
-from slowbooks.deps import get_db
+from slowbooks import (
+    accounts,
+    categorize,
+    exporting,
+    ledger,
+    posting,
+    reports,
+    settings,
+    transfers,
+)
+from slowbooks.deps import database_path, get_db
 from slowbooks.importing import csv_import
 
 router = APIRouter()
@@ -267,6 +277,54 @@ def acknowledge_starter_rules(conn=Depends(get_db)):
     """
     settings.set_bool(conn, settings.STARTER_RULES_ACKNOWLEDGED, True)
     return {"acknowledged": True}
+
+
+# ---------------------------------------------------------------- export
+
+
+@router.get("/export/zip", tags=["export"])
+def export_zip(conn=Depends(get_db)):
+    """Download everything: lossless dumps, accountant-readable reports, instructions.
+
+    ADR 0008. This endpoint is the difference between "your books are yours" being a
+    claim and being true.
+    """
+    stamp = date.today().isoformat()
+    return Response(
+        content=exporting.export_zip(conn),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="slowbooks-export-{stamp}.zip"'
+        },
+    )
+
+
+@router.get("/export/json", tags=["export"])
+def export_json(conn=Depends(get_db)):
+    return exporting.export_json(conn)
+
+
+@router.get("/export/database", tags=["export"])
+def export_database(conn=Depends(get_db)):
+    """Stream the SQLite file itself.
+
+    The only artifact guaranteed complete, because it *is* the book -- and the restore
+    path, since export is one-directional (ADR 0008).
+
+    Depends on get_db so the book is guaranteed to exist and be current: an empty book
+    is a perfectly valid thing to download (it has your chart of accounts), and a user
+    who exports before importing anything should get a file, not an error.
+    """
+    # Checkpoint first: in WAL mode recent writes live in the -wal sidecar, so copying
+    # the .db alone can hand the user a book missing their last few transactions. A
+    # backup that silently omits data is worse than no backup.
+    conn.execute("PRAGMA wal_checkpoint(FULL)")
+
+    return FileResponse(
+        database_path(),
+        media_type="application/vnd.sqlite3",
+        filename=f"slowbooks-{date.today().isoformat()}.db",
+    )
 
 
 @router.get("/health", tags=["system"])

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ExportPanel } from "./components/ExportPanel";
 import { StarterRuleBanner } from "./components/StarterRuleBanner";
 import { TransactionGrid } from "./components/TransactionGrid";
 import { api, type Account, type ImportSummary, type StagedTransaction } from "./lib/api";
@@ -218,6 +219,8 @@ export function App() {
           pendingIds={pendingIds}
         />
       )}
+
+      <ExportPanel />
 
       <footer>
         Ledger:{" "}
