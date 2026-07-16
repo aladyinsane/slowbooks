@@ -48,6 +48,12 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | [roadmap.md](product/roadmap.md) | v0.1 through v0.5, sequenced by what proves the thesis |
 | [future-features.md](product/future-features.md) | The parking lot, with reasons. Being on it is not a commitment — this is how we remember ideas instead of accreting them |
 
+## Review
+
+| Doc | What's in it |
+|---|---|
+| [cpa-review-request.md](review/cpa-review-request.md) | What we want a CPA to check and how they can check it. Blocks any real-user release |
+
 ## Engineering
 
 | Doc | What's in it |

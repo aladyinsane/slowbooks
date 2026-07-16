@@ -51,7 +51,8 @@ WHAT'S IN HERE
 --------------
 
   general-ledger.csv    Every posted transaction line, with its account, date and
-                        description. This is the file to give an accountant.
+                        description. This is the file to give an accountant. Opens
+                        straight into Excel.
 
   trial-balance.csv     Every account with its closing balance. Debits and credits
                         must total the same; if they don't, something is wrong.
@@ -90,6 +91,21 @@ Every journal entry's lines sum to exactly zero. That is what double-entry means
 you can verify it yourself in a spreadsheet.
 
 
+ABOUT THE TEXT ENCODING
+-----------------------
+
+Everything here is UTF-8.
+
+The three report files start with a byte-order mark, which is how you tell Excel a file
+is UTF-8. Without it Excel assumes Windows-1252 and turns any accented name or dash in
+your bank descriptions into gibberish.
+
+The dumps in tables/ have no byte-order mark, because those are meant for programs, and
+a stray marker glued to the first column name causes more trouble there than it solves.
+If you are reading them in Python, "utf-8" is correct; if you read the reports in Python,
+use "utf-8-sig".
+
+
 ACCOUNT TYPES
 -------------
 
@@ -102,6 +118,20 @@ ACCOUNT TYPES
 Assets = Liabilities + Equity + (Revenue - Expenses). Always. If that doesn't hold in
 this export, we have a bug and we would want to know.
 """
+
+
+# Excel on Windows opens a BOM-less CSV as cp1252, not UTF-8. Without this, a bank
+# description with an em-dash or an accented name reaches the accountant as mojibake --
+# "Client A â€" January" -- in the file we specifically tell them to open in a
+# spreadsheet. The BOM is how you say "this is UTF-8" to Excel.
+#
+# It goes on the *reports only*, and that split is deliberate. A BOM is not free: a
+# consumer decoding plain UTF-8 rather than utf-8-sig gets a stray ﻿ glued to the
+# first column name. That's a fine trade for the human layer, which is read by Excel, and
+# a bad one for the raw layer, which is read by programs -- the same reasoning as the two
+# money formats in this file. Both audiences are served honestly, and README.txt says
+# which is which.
+BOM = "﻿"
 
 
 def _rows(conn: sqlite3.Connection, table: str) -> list[sqlite3.Row]:
@@ -279,10 +309,12 @@ def export_zip(conn: sqlite3.Connection) -> bytes:
         )
         archive.writestr("manifest.json", json.dumps(info, indent=2))
 
-        archive.writestr("general-ledger.csv", general_ledger_csv(conn))
-        archive.writestr("trial-balance.csv", trial_balance_csv(conn))
-        archive.writestr("transactions.csv", transactions_csv(conn))
+        archive.writestr("general-ledger.csv", BOM + general_ledger_csv(conn))
+        archive.writestr("trial-balance.csv", BOM + trial_balance_csv(conn))
+        archive.writestr("transactions.csv", BOM + transactions_csv(conn))
 
+        # No BOM here: this layer is for programs, and a stray BOM in the first column
+        # name is a worse bug for them than mojibake would be for Excel.
         for table in TABLES:
             archive.writestr(f"tables/{table}.csv", table_dump(conn, table))
 
