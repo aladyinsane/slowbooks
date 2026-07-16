@@ -44,6 +44,7 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | Doc | What's in it |
 |---|---|
 | [principles.md](product/principles.md) | The eight principles, each traced to a complaint, each with a test — plus what we're deliberately *not* |
+| [design.md](product/design.md) | The visual language: calm and document-like, and why. Colour means something or it isn't there |
 | [roadmap.md](product/roadmap.md) | v0.1 through v0.5, sequenced by what proves the thesis |
 | [future-features.md](product/future-features.md) | The parking lot, with reasons. Being on it is not a commitment — this is how we remember ideas instead of accreting them |
 
