@@ -16,6 +16,12 @@ export interface Account {
   name: string;
   type: "asset" | "liability" | "equity" | "revenue" | "expense";
   normal_balance: "debit" | "credit";
+  /**
+   * An account you can import a statement for and move money between (ADR 0007).
+   * Replaces the old `code.startsWith("10")` guess, which wrongly offered Accounts
+   * Receivable and Equipment as transfer targets.
+   */
+  is_statement_account: boolean;
 }
 
 export interface StagedTransaction {
@@ -25,6 +31,8 @@ export interface StagedTransaction {
   amount_minor: number;
   amount: string;
   status: "pending" | "posted" | "duplicate" | "ignored";
+  /** The statement account this row was imported from. */
+  account_id: number;
   suggested_account_id: number | null;
   suggested_account: string | null;
   /** Why this was suggested. Principle 8 -- always show the work. */
@@ -36,6 +44,14 @@ export interface StagedTransaction {
    * a plausible-but-wrong category is easy to click past.
    */
   is_starter_rule: boolean;
+  /** Paired with its other side. A transfer has no category (ADR 0007). */
+  is_transfer: boolean;
+  transfer_match_id: number | null;
+  transfer_counterpart: {
+    account: string;
+    date: string;
+    description: string;
+  } | null;
 }
 
 export interface ImportSummary {
@@ -46,6 +62,8 @@ export interface ImportSummary {
   auto_categorized: number;
   /** How many suggestions are shipped guesses (ADR 0006). */
   from_starter_rules: number;
+  /** Transfers detected between the user's own accounts (ADR 0007). */
+  transfer_pairs_found: number;
   /** True on the first import where starter rules fired and weren't acknowledged. */
   warn_about_starter_rules: boolean;
   needs_review: number;
@@ -126,6 +144,11 @@ export const api = {
   postBatch: (batchId: number) =>
     request<{ posted: number; still_pending: number }>(`/imports/${batchId}/post`, {
       method: "POST",
+    }),
+
+  unlinkTransfer: (stagedId: number) =>
+    fetch(`${BASE}/staged/${stagedId}/transfer-match`, { method: "DELETE" }).then((r) => {
+      if (!r.ok) throw new Error(`could not unlink transfer: ${r.status}`);
     }),
 
   starterRulesAcknowledged: () =>

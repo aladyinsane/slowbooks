@@ -24,9 +24,14 @@ rest mean anything.
 - [x] Trial Balance (proves the ledger; cheap once the rest exists)
 - [x] FastAPI HTTP API
 - [x] Frontend toolchain verified (Node 24 installed; typecheck + build + runtime green)
+- [x] **Transfers** ← moved up from v0.2 during the grid build, because it was not a
+      missing feature but an active defect: the category dropdown excluded bank
+      accounts, so a transfer had *no correct option* and the user was forced to
+      produce a wrong P&L. See [ADR 0007](../decisions/0007-transfers-are-not-categories.md).
 - [ ] **Bank reconciliation** ← moved up from v0.2. Turns "these are the numbers,
       probably" into "this period is proven to match the bank." Reports nobody trusts
       are decoration, so this is what makes the P&L and Balance Sheet worth shipping.
+      Will reuse `is_statement_account` from ADR 0007.
 - [ ] **Full data export** (CSV/JSON of every table) ← moved up from v0.2. ADR 0001
       stakes the entire product on "your books are yours." Until export exists that is
       a slogan, not a feature. Shipping v0.1 without it would mean shipping the claim
@@ -37,9 +42,11 @@ rest mean anything.
 
 What's left of making the numbers *believable* once reconciliation is in.
 
-- [ ] **Transfer detection.** Matched opposite pairs across accounts. Prevents the most
-      common and most invisible error in self-prepared books.
-- [ ] **Refund handling.** Credit reduces the original expense rather than creating revenue.
+- [ ] **Refund handling.** Credit reduces the original expense rather than creating
+      revenue. Now the *most* likely source of a quietly wrong P&L, since transfers are
+      handled. Note our transfer detector currently mistakes a same-week payment/refund
+      pair across two accounts for a transfer — the user can reject it, but
+      description-aware matching would be better.
 - [ ] **Period close / locking.** Makes prior-period reports reproducible.
 - [ ] **Backup nagging + one-click backup.** The biggest risk in ADR 0001 is a user losing
       their only copy. Our headline advantage becomes a liability without this.

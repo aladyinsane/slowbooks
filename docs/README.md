@@ -34,6 +34,8 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | [0003](decisions/0003-money-as-integer-minor-units.md) | Money is integer cents, never float | The most boring ADR and the one most likely to save the project |
 | [0004](decisions/0004-double-entry-immutable-ledger.md) | Double-entry, append-only | How we keep a strict ledger *and* a bulk-delete button: void, don't delete |
 | [0005](decisions/0005-deterministic-rules-categorization.md) | Rules, not a model | Explainability isn't negotiable — and the door we left open for ML |
+| [0006](decisions/0006-starter-rules-announce-themselves.md) | Starter rules announce themselves | We can't make the guesses right, so we make them visibly guesses |
+| [0007](decisions/0007-transfers-are-not-categories.md) | Transfers are not categories | Two individually-correct entries can still be a wrong answer |
 
 ## Product
 

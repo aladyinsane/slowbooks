@@ -246,3 +246,89 @@ def test_invalid_regex_rule_returns_400(client, checking_id):
         json={"pattern": "[unclosed", "account_id": 1, "match_type": "regex"},
     )
     assert response.status_code == 400
+
+
+def test_staged_rows_expose_their_own_account(client, checking_id):
+    """The UI needs this to avoid offering "transfer to" the account money is already in.
+
+    Found by driving the grid: the transfer dropdown listed the row's own source
+    account, an option that could only ever return 400.
+    """
+    upload = client.post(
+        f"/api/imports?account_id={checking_id}",
+        files={"file": ("chase.csv", CHASE, "text/csv")},
+    )
+    staged = client.get(f"/api/imports/{upload.json()['batch_id']}/transactions").json()
+    assert all(row["account_id"] == checking_id for row in staged)
+
+
+def test_transfer_to_own_account_is_rejected(client, checking_id):
+    upload = client.post(
+        f"/api/imports?account_id={checking_id}",
+        files={"file": ("chase.csv", CHASE, "text/csv")},
+    )
+    staged = client.get(f"/api/imports/{upload.json()['batch_id']}/transactions").json()
+
+    response = client.post(
+        f"/api/staged/{staged[0]['id']}/post", json={"account_id": checking_id}
+    )
+    assert response.status_code == 400
+    assert "own bank account" in response.json()["detail"]
+
+
+def test_transfer_flow_via_api(client):
+    """Both statements, both batches posted, money moves exactly once (ADR 0007)."""
+    accts = client.get("/api/accounts").json()
+    checking = next(a for a in accts if a["code"] == "1000")["id"]
+    savings = next(a for a in accts if a["code"] == "1010")["id"]
+
+    out = client.post(
+        f"/api/imports?account_id={checking}",
+        files={"file": ("c.csv", "Date,Description,Amount\n2026-03-10,TO SAVINGS,-5000.00\n",
+                        "text/csv")},
+    ).json()
+    into = client.post(
+        f"/api/imports?account_id={savings}",
+        files={"file": ("s.csv", "Date,Description,Amount\n2026-03-11,FROM CHECKING,5000.00\n",
+                        "text/csv")},
+    ).json()
+    assert into["transfer_pairs_found"] == 1
+
+    client.post(f"/api/imports/{out['batch_id']}/post")
+    # Posting the second statement must not move the money again.
+    assert client.post(f"/api/imports/{into['batch_id']}/post").json()["posted"] == 0
+
+    pnl = client.get("/api/reports/profit-and-loss?start=2026-01-01&end=2026-12-31").json()
+    assert pnl["net_income_minor"] == 0  # moving your own money is not income or expense
+
+    sheet = client.get("/api/reports/balance-sheet?as_of=2026-12-31").json()
+    savings_line = next(
+        line for line in sheet["assets"]["lines"] if line["name"] == "Business Savings"
+    )
+    assert savings_line["amount_minor"] == 500000  # not 1,000,000
+    assert sheet["balanced"]
+
+
+def test_unlinking_a_transfer_restores_a_normal_row(client):
+    accts = client.get("/api/accounts").json()
+    checking = next(a for a in accts if a["code"] == "1000")["id"]
+    savings = next(a for a in accts if a["code"] == "1010")["id"]
+
+    client.post(
+        f"/api/imports?account_id={checking}",
+        files={"file": ("c.csv", "Date,Description,Amount\n2026-03-10,PAID VENDOR,-500.00\n",
+                        "text/csv")},
+    )
+    batch = client.post(
+        f"/api/imports?account_id={savings}",
+        files={"file": ("s.csv", "Date,Description,Amount\n2026-03-11,REFUND,500.00\n",
+                        "text/csv")},
+    ).json()["batch_id"]
+
+    staged = client.get(f"/api/imports/{batch}/transactions").json()
+    assert staged[0]["is_transfer"]  # a plausible false positive
+
+    assert client.delete(f"/api/staged/{staged[0]['id']}/transfer-match").status_code == 204
+
+    after = client.get(f"/api/imports/{batch}/transactions").json()
+    assert not after[0]["is_transfer"]
