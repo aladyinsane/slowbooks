@@ -70,8 +70,14 @@ cd frontend
 npm install
 npm run dev        # http://localhost:5173, proxies /api to the backend on :8000
 npm run typecheck
+npm run test       # vitest — currently money.ts only
 npm run build
 ```
+
+The frontend test suite exists for one reason: `money.ts`. JavaScript is the worst
+language in this stack for money — every number is a float64 and there's no int to fall
+back on — so anything that turns a human's typing into cents gets tested. Rendering
+doesn't have tests yet; money does.
 
 Run the backend at the same time — the dev server proxies `/api` to `127.0.0.1:8000`.
 

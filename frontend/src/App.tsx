@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExportPanel } from "./components/ExportPanel";
+import { ReconcilePanel } from "./components/ReconcilePanel";
 import { StarterRuleBanner } from "./components/StarterRuleBanner";
 import { TransactionGrid } from "./components/TransactionGrid";
 import { api, type Account, type ImportSummary, type StagedTransaction } from "./lib/api";
@@ -219,6 +220,8 @@ export function App() {
           pendingIds={pendingIds}
         />
       )}
+
+      <ReconcilePanel />
 
       <ExportPanel />
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # The balance and immutability invariants live in the database itself rather than in
 # application code. Principle 6: correct by construction, not by user diligence -- and
@@ -66,11 +66,15 @@ CREATE TABLE IF NOT EXISTS journal_lines (
     entry_id     INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
     account_id   INTEGER NOT NULL REFERENCES accounts(id),
     amount_minor INTEGER NOT NULL CHECK (amount_minor <> 0),
-    memo         TEXT
+    memo         TEXT,
+    -- Which reconciliation covered this line (ADR 0009). Nullable: unreconciled is the
+    -- normal state. Shaped to allow line-by-line ticking later without a migration.
+    reconciliation_id INTEGER REFERENCES reconciliations(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_lines_entry   ON journal_lines(entry_id);
 CREATE INDEX IF NOT EXISTS idx_lines_account ON journal_lines(account_id);
+CREATE INDEX IF NOT EXISTS idx_lines_recon   ON journal_lines(reconciliation_id);
 
 CREATE TABLE IF NOT EXISTS import_batches (
     id          INTEGER PRIMARY KEY,
@@ -109,6 +113,28 @@ CREATE TABLE IF NOT EXISTS staged_transactions (
 CREATE INDEX IF NOT EXISTS idx_staged_fingerprint ON staged_transactions(fingerprint);
 CREATE INDEX IF NOT EXISTS idx_staged_batch       ON staged_transactions(batch_id);
 
+-- A reconciliation is a durable record of a claim the user made: "on this date, the
+-- bank said I had $X." Not a computed status -- the human assertion IS the artifact
+-- (ADR 0009). Append-only, like the ledger, for the same reason.
+CREATE TABLE IF NOT EXISTS reconciliations (
+    id              INTEGER PRIMARY KEY,
+    account_id      INTEGER NOT NULL REFERENCES accounts(id),
+    statement_date  TEXT NOT NULL,                 -- ISO-8601, the bank's closing date
+    -- The bank's number, typed in by the user. A fact from outside our system that we
+    -- must never invent: if we could compute it, reconciling would prove nothing.
+    statement_balance_minor INTEGER NOT NULL,
+    -- What we believed at the time. Derivable from today's ledger, but only from
+    -- *today's* -- recording it is what lets us later detect a backdated entry.
+    book_balance_minor      INTEGER NOT NULL,
+    reconciled_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    note            TEXT,
+    -- Set when a later reconciliation reverses this one. Undo is a new record, never a
+    -- deletion (ADR 0004's reasoning, applied here).
+    reverses_id     INTEGER REFERENCES reconciliations(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_recon_account ON reconciliations(account_id, statement_date);
+
 CREATE TABLE IF NOT EXISTS rules (
     id         INTEGER PRIMARY KEY,
     priority   INTEGER NOT NULL DEFAULT 100,
@@ -127,7 +153,8 @@ CREATE INDEX IF NOT EXISTS idx_rules_priority ON rules(priority);
 -- Posting is the moment a draft becomes a financial fact. That is exactly where the
 -- balance check belongs: drafts may be lopsided while being built, posted entries
 -- may never be.
-CREATE TRIGGER IF NOT EXISTS trg_entry_must_balance_on_post
+DROP TRIGGER IF EXISTS trg_entry_must_balance_on_post;
+CREATE TRIGGER trg_entry_must_balance_on_post
 BEFORE UPDATE OF posted_at ON journal_entries
 WHEN NEW.posted_at IS NOT NULL AND OLD.posted_at IS NULL
 BEGIN
@@ -140,7 +167,8 @@ BEGIN
 END;
 
 -- Append-only. Corrections are reversing entries, never rewrites. See ADR 0004.
-CREATE TRIGGER IF NOT EXISTS trg_posted_entries_immutable
+DROP TRIGGER IF EXISTS trg_posted_entries_immutable;
+CREATE TRIGGER trg_posted_entries_immutable
 BEFORE UPDATE ON journal_entries
 WHEN OLD.posted_at IS NOT NULL
      AND (NEW.entry_date <> OLD.entry_date
@@ -150,28 +178,40 @@ BEGIN
     SELECT RAISE(ABORT, 'posted journal entries are immutable; post a reversal instead');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_posted_entries_no_delete
+DROP TRIGGER IF EXISTS trg_posted_entries_no_delete;
+CREATE TRIGGER trg_posted_entries_no_delete
 BEFORE DELETE ON journal_entries
 WHEN OLD.posted_at IS NOT NULL
 BEGIN
     SELECT RAISE(ABORT, 'posted journal entries cannot be deleted; post a reversal instead');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_posted_lines_immutable
+-- ADR 0004 draws the line at *financial facts*: amounts, dates and accounts are
+-- immutable once posted; annotations are not. Reconciliation (ADR 0009) stamps
+-- reconciliation_id onto posted lines, which is a note about a line rather than a
+-- change to what it says -- so this guards the three columns that matter instead of
+-- freezing the whole row.
+DROP TRIGGER IF EXISTS trg_posted_lines_immutable;
+CREATE TRIGGER trg_posted_lines_immutable
 BEFORE UPDATE ON journal_lines
 WHEN (SELECT posted_at FROM journal_entries WHERE id = OLD.entry_id) IS NOT NULL
+     AND (NEW.amount_minor <> OLD.amount_minor
+          OR NEW.account_id <> OLD.account_id
+          OR NEW.entry_id <> OLD.entry_id)
 BEGIN
     SELECT RAISE(ABORT, 'lines of a posted entry are immutable; post a reversal instead');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_posted_lines_no_insert
+DROP TRIGGER IF EXISTS trg_posted_lines_no_insert;
+CREATE TRIGGER trg_posted_lines_no_insert
 BEFORE INSERT ON journal_lines
 WHEN (SELECT posted_at FROM journal_entries WHERE id = NEW.entry_id) IS NOT NULL
 BEGIN
     SELECT RAISE(ABORT, 'cannot add lines to a posted entry');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_posted_lines_no_delete
+DROP TRIGGER IF EXISTS trg_posted_lines_no_delete;
+CREATE TRIGGER trg_posted_lines_no_delete
 BEFORE DELETE ON journal_lines
 WHEN (SELECT posted_at FROM journal_entries WHERE id = OLD.entry_id) IS NOT NULL
 BEGIN
@@ -202,11 +242,22 @@ def connect(path: str | Path) -> sqlite3.Connection:
 
 
 def initialize(conn: sqlite3.Connection) -> None:
-    """Create the schema, migrate an older file if needed, and seed if empty."""
+    """Create the schema, migrate an older file if needed, and seed if empty.
+
+    Order matters, and getting it wrong broke every upgrade path once already:
+
+      1. _migrate ADDs columns to tables that already exist. CREATE TABLE IF NOT EXISTS
+         will not touch them, so this is the only chance those columns get.
+      2. SCHEMA then creates whatever is missing -- new tables, and the indexes and
+         triggers that *reference* the columns step 1 just added.
+
+    Run in the other order, SCHEMA tries to index journal_lines(reconciliation_id) on a
+    book that doesn't have that column yet, and the user's file fails to open.
+    """
     existing_version = _read_version(conn)
 
-    conn.executescript(SCHEMA)
     _migrate(conn, existing_version)
+    conn.executescript(SCHEMA)
 
     conn.execute(
         "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)",
@@ -278,6 +329,13 @@ def _migrate(conn: sqlite3.Connection, from_version: int | None) -> None:
                 "UPDATE accounts SET is_statement_account = 1 WHERE code = ?",
                 [(code,) for code in STATEMENT_ACCOUNT_CODES],
             )
+
+    if from_version < 4:
+        # ADR 0009: reconciliation. The table is created by SCHEMA above; only the
+        # journal_lines column needs an ALTER on an existing file.
+        line_columns = {row["name"] for row in conn.execute("PRAGMA table_info(journal_lines)")}
+        if "reconciliation_id" not in line_columns:
+            conn.execute("ALTER TABLE journal_lines ADD COLUMN reconciliation_id INTEGER")
 
     if from_version > SCHEMA_VERSION:
         raise RuntimeError(

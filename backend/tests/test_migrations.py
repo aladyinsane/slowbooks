@@ -68,9 +68,23 @@ class TestFixturesAreHonest:
         assert "settings" in tables
         conn.close()
 
+    def test_v3_has_v3_things_but_not_v4_things(self, tmp_path):
+        path = tmp_path / "v3.db"
+        _make_old_database(path, 3)
+        conn = sqlite3.connect(str(path))
+
+        assert "transfer_match_id" in _columns(conn, "staged_transactions")
+        assert "is_statement_account" in _columns(conn, "accounts")
+        assert "reconciliation_id" not in _columns(conn, "journal_lines")  # added in v4
+        tables = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert "reconciliations" not in tables
+        conn.close()
+
 
 class TestUpgrades:
-    @pytest.mark.parametrize("from_version", [1, 2])
+    @pytest.mark.parametrize("from_version", [1, 2, 3])
     def test_old_database_reaches_current_schema(self, tmp_path, from_version):
         path = tmp_path / f"v{from_version}.db"
         _make_old_database(path, from_version)
@@ -82,12 +96,41 @@ class TestUpgrades:
         assert "suggested_rule_id" in staged
         assert "transfer_match_id" in staged
         assert "is_statement_account" in _columns(conn, "accounts")
+        assert "reconciliation_id" in _columns(conn, "journal_lines")
         assert conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'"
         ).fetchone()["value"] == str(db.SCHEMA_VERSION)
         conn.close()
 
-    @pytest.mark.parametrize("from_version", [1, 2])
+    @pytest.mark.parametrize("from_version", [1, 2, 3])
+    def test_reconciliation_works_after_migrating(self, tmp_path, from_version):
+        """An old book must get the new feature, not just the new columns.
+
+        The v4 migration also has to refresh the journal_lines immutability trigger --
+        the original froze whole rows, and reconciliation stamps posted lines. A
+        migration that left the old trigger in place would give an upgraded book a
+        feature that errors on use.
+        """
+        from slowbooks import reconciliation
+
+        path = tmp_path / f"v{from_version}.db"
+        _make_old_database(path, from_version)
+
+        conn = db.connect(path)
+        db.initialize(conn)
+
+        checking = accounts.by_code(conn, "1000").id
+        from slowbooks import ledger
+
+        ledger.post(conn, "2026-01-02", "Opening",
+                    [ledger.debit(checking, 100_00),
+                     ledger.credit(accounts.by_code(conn, "3000").id, 100_00)])
+
+        rec_id = reconciliation.reconcile(conn, checking, "2026-01-31", 100_00)
+        assert reconciliation.latest(conn, checking).id == rec_id
+        conn.close()
+
+    @pytest.mark.parametrize("from_version", [1, 2, 3])
     def test_migrated_database_is_fully_functional(self, tmp_path, from_version):
         """A migration that leaves the app broken is not a migration."""
         path = tmp_path / f"v{from_version}.db"
@@ -106,7 +149,7 @@ class TestUpgrades:
         assert result["from_starter_rules"] == 1
         conn.close()
 
-    @pytest.mark.parametrize("from_version", [1, 2])
+    @pytest.mark.parametrize("from_version", [1, 2, 3])
     def test_migration_is_idempotent(self, tmp_path, from_version):
         path = tmp_path / f"v{from_version}.db"
         _make_old_database(path, from_version)

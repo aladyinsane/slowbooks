@@ -33,6 +33,7 @@ TABLES = [
     "import_batches",
     "staged_transactions",
     "rules",
+    "reconciliations",
     "settings",
     "schema_meta",
 ]

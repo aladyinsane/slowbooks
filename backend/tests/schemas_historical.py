@@ -100,4 +100,27 @@ CREATE TABLE settings (
 );
 """
 
-SCHEMAS = {1: V1, 2: V2}
+# Shipped in PR #5 (ADR 0007): statement accounts and transfer pairing.
+#
+# Deriving V3 from V2 is safe in a way that deriving from db.SCHEMA was not: V1 and V2
+# are frozen literals that will never move again, so this chain is deterministic. The
+# rule the file header states is "never derive from current code", not "never derive".
+V3 = V2.replace(
+    """    is_active      INTEGER NOT NULL DEFAULT 1,
+    description    TEXT
+);""",
+    """    is_active      INTEGER NOT NULL DEFAULT 1,
+    description    TEXT,
+    is_statement_account INTEGER NOT NULL DEFAULT 0
+);""",
+).replace(
+    """    suggested_rule_id   INTEGER REFERENCES rules(id) ON DELETE SET NULL,
+    posted_entry_id     INTEGER REFERENCES journal_entries(id)
+);""",
+    """    suggested_rule_id   INTEGER REFERENCES rules(id) ON DELETE SET NULL,
+    posted_entry_id     INTEGER REFERENCES journal_entries(id),
+    transfer_match_id   INTEGER REFERENCES staged_transactions(id) ON DELETE SET NULL
+);""",
+)
+
+SCHEMAS = {1: V1, 2: V2, 3: V3}

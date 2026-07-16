@@ -408,3 +408,168 @@ def test_database_download_works_on_a_fresh_book(client):
     response = client.get("/api/export/database")
     assert response.status_code == 200
     assert response.content[:16] == b"SQLite format 3\x00"
+
+
+class TestReconciliationEndpoints:
+    """ADR 0009 over the real HTTP stack."""
+
+    STATEMENT = (
+        "Date,Description,Amount\n"
+        "2026-01-02,OPENING DEPOSIT,10000.00\n"
+        "2026-01-10,RENT PAYMENT,-1000.00\n"
+        "2026-01-20,STAPLES 00123,-500.00\n"
+    )
+
+    def _book(self, client, checking_id):
+        batch = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("jan.csv", self.STATEMENT, "text/csv")},
+        ).json()
+        client.post(f"/api/imports/{batch['batch_id']}/post")
+
+    def test_status_starts_empty(self, client):
+        status = client.get("/api/reconciliation/status").json()
+        # Only statement accounts, and nothing reconciled yet.
+        assert {s["account"].split()[0] for s in status} == {"1000", "1010", "2100", "2500"}
+        assert all(s["reconciled_through"] is None for s in status)
+
+    def test_preview_reports_a_match(self, client, checking_id):
+        self._book(client, checking_id)
+        preview = client.get(
+            "/api/reconciliation/preview"
+            f"?account_id={checking_id}&statement_date=2026-01-31"
+            "&statement_balance_minor=850000"
+        ).json()
+        assert preview["can_reconcile"]
+        assert preview["difference_minor"] == 0
+        assert preview["book_balance"] == "$8,500.00"
+        assert preview["hint"] is None
+
+    def test_preview_reports_a_gap_in_plain_language(self, client, checking_id):
+        self._book(client, checking_id)
+        preview = client.get(
+            "/api/reconciliation/preview"
+            f"?account_id={checking_id}&statement_date=2026-01-31"
+            "&statement_balance_minor=840000"
+        ).json()
+        assert not preview["can_reconcile"]
+        # 850000 - 840000 cents = $100.00. Bank is $100 lighter than the book, e.g. a
+        # fee we haven't imported.
+        assert preview["difference"] == "$100.00"
+        assert "more than the bank" in preview["hint"]
+
+    def test_preview_does_not_reconcile(self, client, checking_id):
+        self._book(client, checking_id)
+        client.get(
+            "/api/reconciliation/preview"
+            f"?account_id={checking_id}&statement_date=2026-01-31"
+            "&statement_balance_minor=850000"
+        )
+        assert client.get("/api/reconciliation").json() == []
+
+    def test_reconcile_records_the_assertion(self, client, checking_id):
+        self._book(client, checking_id)
+        response = client.post(
+            "/api/reconciliation",
+            json={
+                "account_id": checking_id,
+                "statement_date": "2026-01-31",
+                "statement_balance_minor": 850000,
+                "note": "January",
+            },
+        )
+        assert response.status_code == 201
+        record = response.json()
+        assert record["statement_balance"] == "$8,500.00"
+        assert record["book_balance"] == "$8,500.00"
+
+        status = client.get("/api/reconciliation/status").json()
+        checking = next(s for s in status if s["account_id"] == checking_id)
+        assert checking["reconciled_through"] == "2026-01-31"
+
+    def test_a_gap_is_a_400_not_a_500(self, client, checking_id):
+        self._book(client, checking_id)
+        response = client.post(
+            "/api/reconciliation",
+            json={
+                "account_id": checking_id,
+                "statement_date": "2026-01-31",
+                "statement_balance_minor": 840000,
+            },
+        )
+        # A refused reconciliation is a user-facing fact, not a server error.
+        assert response.status_code == 400
+        assert "difference" in response.json()["detail"]
+
+    def test_non_statement_account_is_rejected(self, client):
+        supplies = next(
+            a for a in client.get("/api/accounts").json() if a["code"] == "6100"
+        )["id"]
+        response = client.get(
+            "/api/reconciliation/preview"
+            f"?account_id={supplies}&statement_date=2026-01-31&statement_balance_minor=0"
+        )
+        assert response.status_code == 400
+        assert "does not issue statements" in response.json()["detail"]
+
+    def test_undo_and_reconcile_again(self, client, checking_id):
+        self._book(client, checking_id)
+        created = client.post(
+            "/api/reconciliation",
+            json={
+                "account_id": checking_id,
+                "statement_date": "2026-01-31",
+                "statement_balance_minor": 850000,
+            },
+        ).json()
+
+        undone = client.post(f"/api/reconciliation/{created['id']}/undo", json={})
+        assert undone.status_code == 200
+        assert undone.json()["reverses_id"] == created["id"]
+
+        status = client.get("/api/reconciliation/status").json()
+        assert next(
+            s for s in status if s["account_id"] == checking_id
+        )["reconciled_through"] is None
+
+        # History keeps both: the claim and the retraction.
+        assert len(client.get(f"/api/reconciliation?account_id={checking_id}").json()) == 2
+
+        again = client.post(
+            "/api/reconciliation",
+            json={
+                "account_id": checking_id,
+                "statement_date": "2026-01-31",
+                "statement_balance_minor": 850000,
+            },
+        )
+        assert again.status_code == 201
+
+    def test_backdated_entries_are_surfaced(self, client, checking_id):
+        self._book(client, checking_id)
+        client.post(
+            "/api/reconciliation",
+            json={
+                "account_id": checking_id,
+                "statement_date": "2026-01-31",
+                "statement_balance_minor": 850000,
+            },
+        )
+        assert client.get("/api/reconciliation/backdated").json() == []
+
+        # A January transaction imported in March. The books still balance.
+        late = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("late.csv",
+                            "Date,Description,Amount\n2026-01-15,FORGOTTEN FEE,-25.00\n",
+                            "text/csv")},
+        ).json()
+        staged = client.get(f"/api/imports/{late['batch_id']}/transactions").json()
+        fees = next(a for a in client.get("/api/accounts").json() if a["code"] == "6050")
+        client.post(f"/api/staged/{staged[0]['id']}/post", json={"account_id": fees["id"]})
+
+        assert client.get("/api/health").json()["ledger_balanced"]  # still balanced...
+
+        flagged = client.get("/api/reconciliation/backdated").json()  # ...but not right
+        assert len(flagged) == 1
+        assert flagged[0]["description"] == "FORGOTTEN FEE"

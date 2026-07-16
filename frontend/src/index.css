@@ -162,6 +162,70 @@ button.link {
 }
 button.link:hover { color: var(--accent); }
 
+/* ---------- reconciliation (ADR 0009) ---------- */
+
+.reconcile {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+.reconcile h2 { font-size: 1rem; margin: 0 0 0.35rem; }
+.reconcile .lede { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.9rem; max-width: 42rem; }
+
+.status-table { border-collapse: collapse; font-size: 0.85rem; margin-bottom: 1.25rem; min-width: 24rem; }
+.status-table th {
+  text-align: left; font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted); font-weight: 600;
+  padding: 0 1.25rem 0.3rem 0;
+}
+.status-table td { padding: 0.3rem 1.25rem 0.3rem 0; border-top: 1px solid var(--border); }
+.muted { color: var(--muted); }
+
+.reconcile-form {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.reconcile-form label { color: var(--muted); }
+.reconcile-form input, .reconcile-form select { font: inherit; padding: 0.3rem 0.4rem; }
+.reconcile-form input[type="text"] { width: 8rem; text-align: right; font-variant-numeric: tabular-nums; }
+.field-error { color: var(--bad); font-size: 0.75rem; }
+
+.result {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 6px;
+  max-width: 42rem;
+}
+.result.match { border-left-color: var(--ok); background: #f4fbf6; }
+.result.gap   { border-left-color: var(--warn-border); background: var(--warn-bg); }
+.result dl { display: flex; gap: 2.5rem; margin: 0 0 0.75rem; }
+.result dt { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.result dd { margin: 0.1rem 0 0; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.result p { margin: 0 0 0.75rem; font-size: 0.85rem; line-height: 1.5; }
+.result .hint { color: var(--warn-fg); margin-bottom: 0; }
+
+.warn-box {
+  border: 1px solid var(--warn-border);
+  border-left-width: 4px;
+  background: var(--warn-bg);
+  border-radius: 6px;
+  padding: 0.9rem 1.25rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.85rem;
+  max-width: 42rem;
+}
+.warn-box ul { margin: 0.5rem 0; padding-left: 1.2rem; }
+.warn-box li { font-variant-numeric: tabular-nums; }
+.warn-box p { margin: 0; color: var(--warn-fg); }
+
 /* ---------- export (ADR 0008) ---------- */
 
 .export {

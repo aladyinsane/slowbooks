@@ -106,6 +106,54 @@ export interface BalanceSheet {
   balanced: boolean;
 }
 
+/**
+ * Reconciliation (ADR 0009). Note this is the user's *assertion* that the books match
+ * the bank, not a status we computed — which is why the bank's balance is an input.
+ */
+export interface ReconciliationPreview {
+  account_id: number;
+  account: string;
+  statement_date: string;
+  statement_balance_minor: number;
+  statement_balance: string;
+  book_balance_minor: number;
+  book_balance: string;
+  difference_minor: number;
+  difference: string;
+  unreconciled_line_count: number;
+  can_reconcile: boolean;
+  /** Plain-language nudge toward the cause of a gap. Null when it matches. */
+  hint: string | null;
+}
+
+export interface ReconciliationRecord {
+  id: number;
+  account_id: number;
+  statement_date: string;
+  statement_balance: string;
+  book_balance: string;
+  reconciled_at: string;
+  note: string | null;
+  reverses_id: number | null;
+}
+
+export interface ReconciliationStatus {
+  account_id: number;
+  account: string;
+  reconciled_through: string | null;
+  reconciliation_id: number | null;
+  current_balance_minor: number;
+}
+
+export interface BackdatedEntry {
+  entry_id: number;
+  entry_date: string;
+  description: string;
+  account_code: string;
+  account_name: string;
+  statement_date: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, init);
   if (!response.ok) {
@@ -150,6 +198,50 @@ export const api = {
     fetch(`${BASE}/staged/${stagedId}/transfer-match`, { method: "DELETE" }).then((r) => {
       if (!r.ok) throw new Error(`could not unlink transfer: ${r.status}`);
     }),
+
+  previewReconciliation: (
+    accountId: number,
+    statementDate: string,
+    statementBalanceMinor: number,
+  ) =>
+    request<ReconciliationPreview>(
+      `/reconciliation/preview?account_id=${accountId}` +
+        `&statement_date=${statementDate}` +
+        `&statement_balance_minor=${statementBalanceMinor}`,
+    ),
+
+  reconcile: (
+    accountId: number,
+    statementDate: string,
+    statementBalanceMinor: number,
+    note?: string,
+  ) =>
+    request<ReconciliationRecord>("/reconciliation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        account_id: accountId,
+        statement_date: statementDate,
+        statement_balance_minor: statementBalanceMinor,
+        note: note ?? null,
+      }),
+    }),
+
+  reconciliationStatus: () => request<ReconciliationStatus[]>("/reconciliation/status"),
+
+  reconciliationHistory: (accountId?: number) =>
+    request<ReconciliationRecord[]>(
+      accountId ? `/reconciliation?account_id=${accountId}` : "/reconciliation",
+    ),
+
+  undoReconciliation: (id: number, reason?: string) =>
+    request<ReconciliationRecord>(`/reconciliation/${id}/undo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: reason ?? null }),
+    }),
+
+  backdatedEntries: () => request<BackdatedEntry[]>("/reconciliation/backdated"),
 
   /**
    * Download URLs rather than fetch() calls: the browser's own download machinery
