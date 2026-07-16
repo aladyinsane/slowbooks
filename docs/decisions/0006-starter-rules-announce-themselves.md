@@ -86,7 +86,9 @@ down.**
 - **Badge fatigue.** If most rows are starter guesses on import #1, the badge is on almost
   every row and stops being a signal. Partly self-correcting (badges vanish as rules are
   taught), but worth watching. If it becomes noise, the honest fix is to make the *banner*
-  carry the weight and quiet the per-row badge — not to remove the distinction.
+  carry the weight and quiet the per-row badge — not to remove the distinction. Tracked
+  with mitigation options in
+  [future-features.md](../product/future-features.md#known-risks-in-shipped-features).
 - **We are choosing to slow the user down** on first import. That is the intended effect, and
   it will read as friction to someone who just wants their books done.
 
