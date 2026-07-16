@@ -1,0 +1,35 @@
+/* Deliberately plain. The design work hasn't happened yet, and faking it with
+   decoration would hide that. Principle 4: earn the screen. */
+:root {
+  --fg: #1a1a1a;
+  --muted: #6b6b6b;
+  --border: #e2e2e2;
+  --bg: #ffffff;
+  --accent: #1f6feb;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+}
+
+h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+.tagline { color: var(--muted); margin: 0 0 2rem; }
+
+.status {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1rem;
+  font-size: 0.9rem;
+}
+.status dt { color: var(--muted); font-size: 0.8rem; }
+.status dd { margin: 0 0 0.75rem; font-variant-numeric: tabular-nums; }
+.ok { color: #1a7f37; }
+.bad { color: #cf222e; }

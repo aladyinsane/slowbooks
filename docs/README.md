@@ -1,0 +1,60 @@
+# SlowBooks Documentation
+
+The development process lives here: what we learned, what we decided, why, and what we
+deliberately said no to.
+
+## Start here
+
+**[research/quickbooks-pain-points.md](research/quickbooks-pain-points.md)** — the most
+important document in the repo. Everything else is downstream of it. QuickBooks is the
+standard *despite* being disliked; understanding exactly why is the whole strategy.
+
+Then **[product/principles.md](product/principles.md)** — the eight principles those
+complaints produced. They exist to be used in arguments, and each one traces back to a
+specific finding.
+
+## Research
+
+| Doc | What's in it |
+|---|---|
+| [quickbooks-pain-points.md](research/quickbooks-pain-points.md) | Why people dislike QuickBooks, grouped, with the design constraint each one implies — plus the honest counter-argument (the CPA is the gatekeeper) |
+| [competitive-landscape.md](research/competitive-landscape.md) | Xero, Wave, FreshBooks, OneUp. What their gaps tell us — notably that Xero can't do local backups either, and that Wave proves free isn't enough |
+| [core-features.md](research/core-features.md) | What a system like this needs beyond your original ask. Bank reconciliation, transfer detection, and why loan statements are harder than they look |
+| [gaap-notes.md](research/gaap-notes.md) | Double-entry, debits/credits, cash vs. accrual, chart of accounts, period close. Engineering reference — items marked **[CPA REVIEW]** need a professional |
+
+## Decisions (ADRs)
+
+Numbered, immutable once accepted, superseded rather than edited. Every one has a real
+**Consequences** section — an ADR with no downsides listed hasn't finished thinking.
+
+| ADR | Decision | The interesting part |
+|---|---|---|
+| [0001](decisions/0001-local-first-sqlite.md) | Local-first, one SQLite file | Our strongest wedge — and its biggest risk is a user losing their only copy |
+| [0002](decisions/0002-python-fastapi-react.md) | Python/FastAPI + React/TypeScript | Chose React for the one screen the product is about |
+| [0003](decisions/0003-money-as-integer-minor-units.md) | Money is integer cents, never float | The most boring ADR and the one most likely to save the project |
+| [0004](decisions/0004-double-entry-immutable-ledger.md) | Double-entry, append-only | How we keep a strict ledger *and* a bulk-delete button: void, don't delete |
+| [0005](decisions/0005-deterministic-rules-categorization.md) | Rules, not a model | Explainability isn't negotiable — and the door we left open for ML |
+
+## Product
+
+| Doc | What's in it |
+|---|---|
+| [principles.md](product/principles.md) | The eight principles, each traced to a complaint, each with a test — plus what we're deliberately *not* |
+| [roadmap.md](product/roadmap.md) | v0.1 through v0.5, sequenced by what proves the thesis |
+| [future-features.md](product/future-features.md) | The parking lot, with reasons. Being on it is not a commitment — this is how we remember ideas instead of accreting them |
+
+## Engineering
+
+| Doc | What's in it |
+|---|---|
+| [architecture.md](engineering/architecture.md) | Layers, data model, why reports are derived and never stored, performance budget |
+| [contributing.md](engineering/contributing.md) | Branch/PR workflow, the rules that don't bend, setup |
+
+## Conventions
+
+- **ADRs are immutable.** Changed your mind? Write a new one that supersedes the old.
+  Same reasoning as the ledger, for the same reason.
+- **Research docs cite sources.** Claims about what users hate should be traceable to
+  users saying so, not to our intuition.
+- **Costs get written down.** Anywhere we chose a trade-off, the thing we gave up is on
+  the page. A doc that only lists upsides is marketing.

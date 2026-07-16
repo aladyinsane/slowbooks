@@ -1,0 +1,125 @@
+/**
+ * Typed client for the local SlowBooks API.
+ *
+ * Vite proxies /api to the backend in dev (see vite.config.ts), so this is always a
+ * same-origin call to a process on this machine. There is no remote (ADR 0001).
+ *
+ * Longer term these types should be generated from FastAPI's OpenAPI schema rather
+ * than hand-maintained -- tracked in ADR 0002's follow-ups.
+ */
+
+const BASE = "/api";
+
+export interface Account {
+  id: number;
+  code: string;
+  name: string;
+  type: "asset" | "liability" | "equity" | "revenue" | "expense";
+  normal_balance: "debit" | "credit";
+}
+
+export interface StagedTransaction {
+  id: number;
+  date: string;
+  description: string;
+  amount_minor: number;
+  amount: string;
+  status: "pending" | "posted" | "duplicate" | "ignored";
+  suggested_account_id: number | null;
+  suggested_account: string | null;
+  /** Why this was suggested. Principle 8 -- always show the work. */
+  reason: string | null;
+}
+
+export interface ImportSummary {
+  batch_id: number;
+  filename: string;
+  rows_read: number;
+  duplicates_flagged: number;
+  auto_categorized: number;
+  needs_review: number;
+  date_range: string[];
+}
+
+export interface ReportLine {
+  code: string;
+  name: string;
+  amount_minor: number;
+  amount: string;
+}
+
+export interface ReportSection {
+  lines: ReportLine[];
+  total_minor: number;
+  total: string;
+}
+
+export interface ProfitAndLoss {
+  report: string;
+  basis: string;
+  period: { start: string; end: string };
+  revenue: ReportSection;
+  cost_of_goods_sold: ReportSection;
+  gross_profit_minor: number;
+  gross_profit: string;
+  operating_expenses: ReportSection;
+  net_income_minor: number;
+  net_income: string;
+}
+
+export interface BalanceSheet {
+  report: string;
+  as_of: string;
+  assets: ReportSection;
+  liabilities: ReportSection;
+  equity: ReportSection;
+  total_liabilities_and_equity: string;
+  balanced: boolean;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, init);
+  if (!response.ok) {
+    // FastAPI puts the human-readable message in `detail`. Surfacing it beats a
+    // generic failure toast -- the import errors in particular name the exact line.
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.detail ?? `${response.status} ${response.statusText}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => request<{ status: string; ledger_balanced: boolean }>("/health"),
+
+  listAccounts: () => request<Account[]>("/accounts"),
+
+  importStatement: (accountId: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ImportSummary>(`/imports?account_id=${accountId}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  listStaged: (batchId: number) =>
+    request<StagedTransaction[]>(`/imports/${batchId}/transactions`),
+
+  postStaged: (stagedId: number, accountId?: number) =>
+    request<{ entry_id: number }>(`/staged/${stagedId}/post`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id: accountId ?? null }),
+    }),
+
+  postBatch: (batchId: number) =>
+    request<{ posted: number; still_pending: number }>(`/imports/${batchId}/post`, {
+      method: "POST",
+    }),
+
+  profitAndLoss: (start: string, end: string) =>
+    request<ProfitAndLoss>(`/reports/profit-and-loss?start=${start}&end=${end}`),
+
+  balanceSheet: (asOf: string) =>
+    request<BalanceSheet>(`/reports/balance-sheet?as_of=${asOf}`),
+};
