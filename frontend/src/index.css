@@ -1,11 +1,17 @@
-/* Deliberately plain. The design work hasn't happened yet, and faking it with
-   decoration would hide that. Principle 4: earn the screen. */
+/* Plain on purpose. The visual design pass hasn't happened; decoration would hide that.
+   The one place styling is doing real work is the badges, because ADR 0006 turns on a
+   guess and a taught rule being visually distinguishable at a glance. */
 :root {
   --fg: #1a1a1a;
   --muted: #6b6b6b;
   --border: #e2e2e2;
   --bg: #ffffff;
   --accent: #1f6feb;
+  --warn-bg: #fff8e5;
+  --warn-border: #d9a441;
+  --warn-fg: #7a5200;
+  --bad: #cf222e;
+  --ok: #1a7f37;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--fg);
   background: var(--bg);
@@ -15,21 +21,125 @@
 body { margin: 0; }
 
 main {
-  max-width: 60rem;
+  max-width: 68rem;
   margin: 0 auto;
-  padding: 2rem 1.5rem;
+  padding: 2rem 1.5rem 4rem;
 }
 
 h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
 .tagline { color: var(--muted); margin: 0 0 2rem; }
 
-.status {
+code {
+  background: #f3f3f3;
+  padding: 0.05em 0.3em;
+  border-radius: 3px;
+  font-size: 0.9em;
+}
+
+/* ---------- import ---------- */
+
+.import {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 1rem;
+  margin-bottom: 1rem;
+}
+.import label { font-weight: 600; }
+
+.summary { color: var(--muted); font-size: 0.9rem; }
+.posted {
+  color: var(--ok);
+  font-weight: 600;
+  border-left: 3px solid var(--ok);
+  padding-left: 0.75rem;
+}
+
+.status { border: 1px solid var(--border); border-radius: 6px; padding: 1rem; }
+.bad-box { border-color: var(--bad); color: var(--bad); margin-bottom: 1rem; }
+.ok { color: var(--ok); font-weight: 600; }
+.bad { color: var(--bad); font-weight: 600; }
+
+/* ---------- starter-rule warning (ADR 0006) ---------- */
+
+.banner {
+  border: 1px solid var(--warn-border);
+  border-left-width: 4px;
+  background: var(--warn-bg);
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+}
+.banner h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+.banner p { margin: 0 0 0.75rem; font-size: 0.9rem; line-height: 1.5; }
+.banner .warn { color: var(--warn-fg); font-weight: 500; }
+.banner-actions { display: flex; gap: 0.5rem; }
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ---------- grid ---------- */
+
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
   font-size: 0.9rem;
 }
-.status dt { color: var(--muted); font-size: 0.8rem; }
-.status dd { margin: 0 0 0.75rem; font-variant-numeric: tabular-nums; }
-.ok { color: #1a7f37; }
-.bad { color: #cf222e; }
+.grid th, .grid td {
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.grid th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid .date { white-space: nowrap; color: var(--muted); }
+.grid .desc { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid .out { color: var(--bad); }
+.grid .in { color: var(--ok); }
+.grid tr.dupe { background: #fafafa; color: var(--muted); }
+.grid select { font: inherit; padding: 0.25rem; max-width: 15rem; }
+
+/* ---------- badges ---------- */
+
+.badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+/* Deliberately the loudest thing on the row: this is us admitting we guessed. */
+.badge-starter { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
+.badge-yours   { background: #eef6ff; border-color: #9dc7f5; color: #14508c; }
+.badge-review  { background: #f3f3f3; border-color: var(--border); color: var(--muted); }
+.badge-dupe    { background: #f3f3f3; border-color: var(--border); color: var(--muted); margin-left: 0.4rem; }
+
+/* ---------- footer ---------- */
+
+footer {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  color: var(--muted);
+}

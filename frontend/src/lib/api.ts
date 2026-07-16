@@ -29,6 +29,13 @@ export interface StagedTransaction {
   suggested_account: string | null;
   /** Why this was suggested. Principle 8 -- always show the work. */
   reason: string | null;
+  rule_id: number | null;
+  /**
+   * True when the suggestion came from the shipped starter pack rather than a rule the
+   * user taught us. ADR 0006: a guess and a taught rule must never look alike, because
+   * a plausible-but-wrong category is easy to click past.
+   */
+  is_starter_rule: boolean;
 }
 
 export interface ImportSummary {
@@ -37,6 +44,10 @@ export interface ImportSummary {
   rows_read: number;
   duplicates_flagged: number;
   auto_categorized: number;
+  /** How many suggestions are shipped guesses (ADR 0006). */
+  from_starter_rules: number;
+  /** True on the first import where starter rules fired and weren't acknowledged. */
+  warn_about_starter_rules: boolean;
   needs_review: number;
   date_range: string[];
 }
@@ -114,6 +125,14 @@ export const api = {
 
   postBatch: (batchId: number) =>
     request<{ posted: number; still_pending: number }>(`/imports/${batchId}/post`, {
+      method: "POST",
+    }),
+
+  starterRulesAcknowledged: () =>
+    request<{ acknowledged: boolean }>("/settings/starter-rules-acknowledged"),
+
+  acknowledgeStarterRules: () =>
+    request<{ acknowledged: boolean }>("/settings/starter-rules-acknowledged", {
       method: "POST",
     }),
 

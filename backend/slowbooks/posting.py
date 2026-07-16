@@ -71,10 +71,27 @@ def post_staged(
         conn, row["txn_date"], row["description"], lines, source="import",
     )
 
-    conn.execute(
-        "UPDATE staged_transactions SET status = 'posted', posted_entry_id = ? WHERE id = ?",
-        (entry_id, staged_id),
-    )
+    if account_id is not None:
+        # The user named this category themselves, so it is no longer our guess. Leaving
+        # the old provenance would make a corrected row keep claiming "starter rule" --
+        # which is precisely the lie ADR 0006 exists to prevent, and worse than saying
+        # nothing, because the badge is what the user relies on to know what to check.
+        conn.execute(
+            """UPDATE staged_transactions
+                  SET status = 'posted', posted_entry_id = ?,
+                      suggested_account_id = ?, suggested_rule_id = NULL,
+                      suggested_reason = 'you chose this category'
+                WHERE id = ?""",
+            (entry_id, category_id, staged_id),
+        )
+    else:
+        # Accepted as-is (e.g. "accept all"). The suggestion stands, and so does the
+        # record of where it came from -- accepting a guess does not make it not a guess.
+        conn.execute(
+            """UPDATE staged_transactions SET status = 'posted', posted_entry_id = ?
+                WHERE id = ?""",
+            (entry_id, staged_id),
+        )
     return entry_id
 
 

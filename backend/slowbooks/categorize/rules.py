@@ -26,6 +26,9 @@ class Match:
     account_name: str
     rule_id: int
     reason: str
+    # True when this came from the shipped starter pack rather than something the user
+    # taught us. ADR 0006: the user is entitled to know how much a guess is worth.
+    is_starter_rule: bool
 
 
 # The starter pack. ADR 0005 accepts that rules have a worse cold start than a model
@@ -178,7 +181,7 @@ def match_transaction(
     haystack = description.upper()
 
     rows = conn.execute(
-        """SELECT r.id, r.match_type, r.pattern, r.account_id, r.applies_to,
+        """SELECT r.id, r.match_type, r.pattern, r.account_id, r.applies_to, r.is_builtin,
                   a.code AS account_code, a.name AS account_name
              FROM rules r
              JOIN accounts a ON a.id = r.account_id
@@ -198,6 +201,7 @@ def match_transaction(
                     f'description {row["match_type"]} "{row["pattern"]}" '
                     f'→ {row["account_code"]} {row["account_name"]}'
                 ),
+                is_starter_rule=bool(row["is_builtin"]),
             )
     return None
 
@@ -217,11 +221,14 @@ def _matches(match_type: str, pattern: str, haystack: str) -> bool:
     return False
 
 
-def apply_rules_to_batch(conn: sqlite3.Connection, batch_id: int) -> int:
-    """Categorize a batch's pending rows. Returns how many matched.
+def apply_rules_to_batch(conn: sqlite3.Connection, batch_id: int) -> dict[str, int]:
+    """Categorize a batch's pending rows.
 
-    Only fills in *suggestions*. Nothing posts, and the user can override every one --
-    principle 8, show the work.
+    Returns {"matched": n, "from_starter_rules": n}. The split matters: starter-rule
+    suggestions are guesses we shipped about a business we have never seen, and ADR 0006
+    requires the caller be able to say so out loud.
+
+    Only fills in *suggestions*. Nothing posts, and the user can override every one.
     """
     pending = conn.execute(
         """SELECT id, description, amount_minor FROM staged_transactions
@@ -230,15 +237,18 @@ def apply_rules_to_batch(conn: sqlite3.Connection, batch_id: int) -> int:
     ).fetchall()
 
     matched = 0
+    from_starter = 0
     for row in pending:
         match = match_transaction(conn, row["description"], row["amount_minor"])
         if match is None:
             continue
         conn.execute(
             """UPDATE staged_transactions
-                  SET suggested_account_id = ?, suggested_reason = ?
+                  SET suggested_account_id = ?, suggested_reason = ?,
+                      suggested_rule_id = ?
                 WHERE id = ?""",
-            (match.account_id, match.reason, row["id"]),
+            (match.account_id, match.reason, match.rule_id, row["id"]),
         )
         matched += 1
-    return matched
+        from_starter += match.is_starter_rule
+    return {"matched": matched, "from_starter_rules": from_starter}

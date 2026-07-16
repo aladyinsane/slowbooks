@@ -44,41 +44,100 @@ def test_health(client):
     assert response.json() == {"status": "ok", "ledger_balanced": True}
 
 
-def test_concurrent_first_requests_do_not_race_on_connection_setup(tmp_path, monkeypatch):
-    """Regression: the frontend's opening Promise.all([health, accounts]) hit a
-    cold backend with two simultaneous requests. Both threads found the connection
-    cache empty and each built one, and the loser died on
-    `PRAGMA journal_mode = WAL` with 'database is locked'.
+@pytest.mark.parametrize("attempt", range(10))
+def test_concurrent_requests_are_safe(tmp_path, monkeypatch, attempt):
+    """Regression for two separate concurrency bugs, both found by loading the real page.
 
-    Caught by loading the actual page, not by any unit test -- concurrency bugs need
-    concurrency to show up.
+    1. The frontend opens with Promise.all([health, accounts]). Two simultaneous
+       requests hit a cold backend; both threads found the connection cache empty and
+       each built one, and the loser died on `PRAGMA journal_mode = WAL` with
+       "database is locked".
+
+    2. Deeper, and the reason a shared connection had to go entirely: two threads
+       running the *same SQL* shared one entry in sqlite3's statement cache. Thread B's
+       execute() reset the prepared statement out from under thread A, so A's
+       fetchone() returned None -- a COUNT(*) with no row -- and /api/health died
+       subscripting it. sqlite3.threadsafety is 3, so nothing raised; the data was
+       just quietly wrong. In an accounting system that is the worst possible shape
+       for a bug.
+
+    Repeated because races are probabilistic: the original reproduced ~25% of runs, so
+    a single attempt would have shipped green three times out of four.
     """
-    monkeypatch.setenv("SLOWBOOKS_DB", str(tmp_path / "race.db"))
+    monkeypatch.setenv("SLOWBOOKS_DB", str(tmp_path / f"race-{attempt}.db"))
     deps.reset_connection()
 
     client = TestClient(app)
     results: list[int] = []
-    errors: list[Exception] = []
+    errors: list[str] = []
 
     def hammer(path: str) -> None:
         try:
-            results.append(client.get(path).status_code)
+            response = client.get(path)
+            results.append(response.status_code)
+            if response.status_code != 200:
+                errors.append(f"{path} -> {response.status_code}: {response.text[:200]}")
         except Exception as exc:
-            errors.append(exc)
+            errors.append(f"{path} raised {type(exc).__name__}: {exc}")
 
-    # Fire concurrently at a cold cache, which is the exact shape of the real failure.
-    threads = [
-        threading.Thread(target=hammer, args=(path,))
-        for path in ["/api/health", "/api/accounts"] * 4
-    ]
+    # Repeating the same path matters: identical SQL is what collides in the statement
+    # cache. Varied paths alone would not have caught bug 2.
+    paths = ["/api/health", "/api/accounts"] * 6
+    threads = [threading.Thread(target=hammer, args=(path,)) for path in paths]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
 
     deps.reset_connection()
-    assert not errors, f"concurrent requests raised: {errors}"
-    assert results == [200] * 8
+    assert not errors, f"concurrent requests failed: {errors[:3]}"
+    assert results == [200] * len(paths)
+
+
+def test_concurrent_writes_do_not_corrupt_the_ledger(tmp_path, monkeypatch):
+    """Concurrent posting must leave the books balanced.
+
+    Single-user does not mean single-threaded, and the ledger's invariants are worth
+    proving under the concurrency FastAPI actually creates.
+    """
+    monkeypatch.setenv("SLOWBOOKS_DB", str(tmp_path / "writes.db"))
+    deps.reset_connection()
+
+    client = TestClient(app)
+    checking = next(
+        a for a in client.get("/api/accounts").json() if a["code"] == "1000"
+    )["id"]
+
+    rows = "\n".join(
+        f"2026-01-{day:02d},STAPLES {day:05d},-{day}.00" for day in range(1, 13)
+    )
+    batch = client.post(
+        f"/api/imports?account_id={checking}",
+        files={"file": ("chase.csv", f"Date,Description,Amount\n{rows}\n", "text/csv")},
+    ).json()["batch_id"]
+
+    staged = client.get(f"/api/imports/{batch}/transactions").json()
+    errors: list[str] = []
+
+    def post_one(staged_id: int) -> None:
+        try:
+            response = client.post(f"/api/staged/{staged_id}/post", json={})
+            if response.status_code != 200:
+                errors.append(f"{staged_id}: {response.status_code} {response.text[:150]}")
+        except Exception as exc:
+            errors.append(f"{staged_id} raised {type(exc).__name__}: {exc}")
+
+    threads = [threading.Thread(target=post_one, args=(row["id"],)) for row in staged]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors, f"concurrent posts failed: {errors[:3]}"
+    assert client.get("/api/health").json()["ledger_balanced"]
+    trial = client.get("/api/reports/trial-balance?as_of=2026-12-31").json()
+    assert trial["balanced"]
+    deps.reset_connection()
 
 
 def test_default_chart_is_seeded(client):

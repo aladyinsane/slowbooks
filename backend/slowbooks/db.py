@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # The balance and immutability invariants live in the database itself rather than in
 # application code. Principle 6: correct by construction, not by user diligence -- and
@@ -19,6 +19,13 @@ SCHEMA = """
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- User-facing app state, as opposed to schema_meta which is about the database itself.
+-- Currently just tracks whether the starter-rule warning has been seen (ADR 0006).
+CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
@@ -80,6 +87,13 @@ CREATE TABLE IF NOT EXISTS staged_transactions (
                             CHECK (status IN ('pending','posted','duplicate','ignored')),
     suggested_account_id INTEGER REFERENCES accounts(id),
     suggested_reason    TEXT,
+    -- Which rule produced the suggestion. Lets the UI distinguish a starter guess from
+    -- something the user taught us, which ADR 0006 requires -- storing only the
+    -- resulting account throws away exactly the fact that matters most.
+    --
+    -- ON DELETE SET NULL: deleting a rule must not be blocked by, or destroy, a staged
+    -- row that happens to cite it. The suggestion survives; only its provenance is lost.
+    suggested_rule_id   INTEGER REFERENCES rules(id) ON DELETE SET NULL,
     posted_entry_id     INTEGER REFERENCES journal_entries(id)
 );
 
@@ -160,23 +174,31 @@ END;
 def connect(path: str | Path) -> sqlite3.Connection:
     """Open (creating if needed) a SlowBooks database.
 
-    check_same_thread=False because FastAPI runs sync endpoints in a threadpool, so a
-    cached connection is legitimately used from whichever worker thread picks up the
-    request. SQLite itself serializes access; the guard we are lifting is Python's,
-    not the database's. Safe here specifically because ADR 0001 makes this a
-    single-user app with one writer -- if we ever go multi-user, this line needs a
-    connection pool rather than a bigger comment.
+    check_same_thread=False because FastAPI hands a request to whichever threadpool
+    worker is free. Connections are not shared *between* threads -- deps.py keeps one
+    per thread, for reasons documented at length there -- but a single thread-local
+    connection can still be created on one worker and used on another.
     """
     conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # WAL: readers don't block the writer and vice versa. With a connection per thread
+    # that is what keeps concurrent reads off the writer's back.
     conn.execute("PRAGMA journal_mode = WAL")
+    # SQLite allows one writer at a time. Without this, a second writer fails instantly
+    # with "database is locked"; with it, it waits its turn. Our writes are single-user
+    # and sub-millisecond, so waiting is invisible and failing would not be.
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
 def initialize(conn: sqlite3.Connection) -> None:
-    """Create the schema and seed the default chart of accounts if empty."""
+    """Create the schema, migrate an older file if needed, and seed if empty."""
+    existing_version = _read_version(conn)
+
     conn.executescript(SCHEMA)
+    _migrate(conn, existing_version)
+
     conn.execute(
         "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)",
         (str(SCHEMA_VERSION),),
@@ -187,3 +209,45 @@ def initialize(conn: sqlite3.Connection) -> None:
     if conn.execute("SELECT COUNT(*) AS n FROM accounts").fetchone()["n"] == 0:
         accounts.seed_default_chart(conn)
         categorize.seed_starter_rules(conn)
+
+
+def _read_version(conn: sqlite3.Connection) -> int | None:
+    """Schema version of an existing file, or None if this is a fresh database."""
+    table = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_meta'"
+    ).fetchone()
+    if table is None:
+        return None
+    row = conn.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
+    return int(row["value"]) if row else None
+
+
+def _migrate(conn: sqlite3.Connection, from_version: int | None) -> None:
+    """Bring an existing database up to SCHEMA_VERSION.
+
+    ADR 0001 promises the user owns their file and it keeps working. That promise only
+    survives if upgrades never require them to start over -- so migrations are part of
+    the product, not housekeeping. CREATE TABLE IF NOT EXISTS silently does nothing to
+    an existing table, so new columns land here or not at all.
+    """
+    if from_version is None:
+        return  # fresh database; SCHEMA is already current
+
+    if from_version < 2:
+        # ADR 0006: track which rule produced each suggestion.
+        columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(staged_transactions)")
+        }
+        if "suggested_rule_id" not in columns:
+            # SQLite's ALTER TABLE ADD COLUMN cannot express a REFERENCES clause with a
+            # delete action, so older files carry the column without the FK. It is
+            # advisory data, not an invariant -- unlike the balance rules, nothing
+            # breaks if it is null.
+            conn.execute("ALTER TABLE staged_transactions ADD COLUMN suggested_rule_id INTEGER")
+
+    if from_version > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"this book was written by a newer SlowBooks (schema v{from_version}; "
+            f"this build understands v{SCHEMA_VERSION}). Upgrade rather than risk "
+            f"writing to it."
+        )

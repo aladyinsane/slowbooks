@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from slowbooks import accounts, categorize, ledger, posting, reports
+from slowbooks import accounts, categorize, ledger, posting, reports, settings
 from slowbooks.importing import csv_import
 
 CHASE = """Transaction Date,Post Date,Description,Category,Type,Amount
@@ -182,6 +182,129 @@ class TestCategorization:
     def test_import_auto_categorizes(self, conn, checking):
         result = csv_import.import_csv(conn, CHASE, "chase.csv", checking)
         assert result["auto_categorized"] >= 2  # Staples + Shell
+
+
+class TestStarterRuleProvenance:
+    """ADR 0006: a shipped guess must be distinguishable from a taught rule."""
+
+    def test_starter_matches_are_marked(self, conn):
+        match = categorize.match_transaction(conn, "STAPLES 00123", -45000)
+        assert match.is_starter_rule is True
+
+    def test_user_rules_are_not_marked_as_starter(self, conn):
+        meals = accounts.by_code(conn, "6450").id
+        categorize.create_rule(conn, "ZZQQ MYSTERY", meals)
+        match = categorize.match_transaction(conn, "ZZQQ MYSTERY VENDOR", -9900)
+        assert match.is_starter_rule is False
+
+    def test_a_user_override_retires_the_starter_badge(self, conn, checking):
+        # The scaffolding is designed to come down: once the user teaches us, the
+        # suggestion stops being a guess (user priority 100 beats builtin 500).
+        assert categorize.match_transaction(conn, "SHELL OIL 5734", -6250).is_starter_rule
+        categorize.create_rule(conn, "SHELL", accounts.by_code(conn, "6400").id)
+        after = categorize.match_transaction(conn, "SHELL OIL 5734", -6250)
+        assert after.is_starter_rule is False
+        assert after.account_code == "6400"
+
+    def test_batch_reports_starter_count_separately(self, conn, checking):
+        result = csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        # Staples + Shell are starter guesses; the mystery vendor matches nothing.
+        assert result["from_starter_rules"] == 2
+        assert result["auto_categorized"] == 2
+
+    def test_rule_id_is_recorded_on_the_staged_row(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        row = conn.execute(
+            """SELECT suggested_rule_id FROM staged_transactions
+                WHERE description LIKE 'STAPLES%'"""
+        ).fetchone()
+        assert row["suggested_rule_id"] is not None
+
+    def test_first_import_warns_then_stops_after_acknowledgement(self, conn, checking):
+        first = csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        assert first["warn_about_starter_rules"] is True
+
+        settings.set_bool(conn, settings.STARTER_RULES_ACKNOWLEDGED, True)
+
+        # A different month's rows -- re-importing CHASE would flag every row as a
+        # duplicate, and duplicates are never categorized, so it would prove nothing.
+        february = (
+            "Date,Description,Amount\n"
+            "2026-02-15,STAPLES 00987,-120.00\n"
+            "2026-02-20,SHELL OIL 1122,-48.00\n"
+        )
+        second = csv_import.import_csv(conn, february, "february.csv", checking)
+        assert second["warn_about_starter_rules"] is False
+        # Provenance itself never stops being reported -- only the first-run banner does.
+        assert second["from_starter_rules"] == 2
+
+    def test_no_warning_when_no_starter_rule_fires(self, conn, checking):
+        content = "Date,Description,Amount\n2026-01-15,ZZQQ MYSTERY VENDOR,-99.00\n"
+        result = csv_import.import_csv(conn, content, "mystery.csv", checking)
+        assert result["from_starter_rules"] == 0
+        assert result["warn_about_starter_rules"] is False
+
+    def test_user_override_clears_starter_provenance_on_the_staged_row(self, conn, checking):
+        """Regression, found by driving the real UI.
+
+        Correcting a starter guess posted the right entry but left suggested_rule_id
+        pointing at the builtin rule, so the row kept rendering a "starter rule" badge
+        after the user had personally chosen the category. The badge is the whole
+        mechanism of ADR 0006 -- one that lies is worse than none.
+        """
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged = conn.execute(
+            """SELECT id, suggested_rule_id FROM staged_transactions
+                WHERE description LIKE 'SHELL%'"""
+        ).fetchone()
+        assert staged["suggested_rule_id"] is not None  # started as a starter guess
+
+        # The user says this is revenue, not fuel -- Shell is a customer here.
+        revenue = accounts.by_code(conn, "4000").id
+        posting.post_staged(conn, staged["id"], revenue)
+
+        after = conn.execute(
+            """SELECT suggested_rule_id, suggested_account_id, suggested_reason
+                 FROM staged_transactions WHERE id = ?""",
+            (staged["id"],),
+        ).fetchone()
+        assert after["suggested_rule_id"] is None
+        assert after["suggested_account_id"] == revenue
+        assert "you chose" in after["suggested_reason"]
+
+    def test_accepting_a_guess_as_is_keeps_its_provenance(self, conn, checking):
+        # Accepting a guess does not make it not a guess. "Accept all" must not quietly
+        # relabel shipped guesses as the user's own decisions.
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged = conn.execute(
+            """SELECT id, suggested_rule_id FROM staged_transactions
+                WHERE description LIKE 'SHELL%'"""
+        ).fetchone()
+
+        posting.post_staged(conn, staged["id"])  # no explicit category
+
+        after = conn.execute(
+            "SELECT suggested_rule_id FROM staged_transactions WHERE id = ?", (staged["id"],)
+        ).fetchone()
+        assert after["suggested_rule_id"] == staged["suggested_rule_id"]
+
+    def test_deleting_a_rule_keeps_the_suggestion_and_drops_provenance(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged = conn.execute(
+            """SELECT id, suggested_rule_id, suggested_account_id
+                 FROM staged_transactions WHERE description LIKE 'STAPLES%'"""
+        ).fetchone()
+
+        conn.execute("DELETE FROM rules WHERE id = ?", (staged["suggested_rule_id"],))
+
+        after = conn.execute(
+            """SELECT suggested_rule_id, suggested_account_id
+                 FROM staged_transactions WHERE id = ?""",
+            (staged["id"],),
+        ).fetchone()
+        # ON DELETE SET NULL: the category survives, only the provenance is lost.
+        assert after["suggested_rule_id"] is None
+        assert after["suggested_account_id"] == staged["suggested_account_id"]
 
 
 class TestPostingStaged:

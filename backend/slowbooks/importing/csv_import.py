@@ -272,17 +272,26 @@ def import_csv(
         conn.execute("ROLLBACK")
         raise
 
-    from slowbooks import categorize
+    from slowbooks import categorize, settings
 
     categorized = categorize.apply_rules_to_batch(conn, batch_id)
+    starter_count = categorized["from_starter_rules"]
+
+    # ADR 0006: the first time shipped guesses touch this user's books, say so. The flag
+    # is only set once they acknowledge it, so an abandoned first import still warns.
+    warn_about_starter_rules = starter_count > 0 and not settings.get_bool(
+        conn, settings.STARTER_RULES_ACKNOWLEDGED
+    )
 
     return {
         "batch_id": batch_id,
         "filename": filename,
         "rows_read": len(rows),
         "duplicates_flagged": duplicates,
-        "auto_categorized": categorized,
-        "needs_review": len(rows) - duplicates - categorized,
+        "auto_categorized": categorized["matched"],
+        "from_starter_rules": starter_count,
+        "warn_about_starter_rules": warn_about_starter_rules,
+        "needs_review": len(rows) - duplicates - categorized["matched"],
         "mapping": {
             "date": mapping.date,
             "description": mapping.description,

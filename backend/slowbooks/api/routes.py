@@ -11,7 +11,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from slowbooks import accounts, categorize, ledger, posting, reports
+from slowbooks import accounts, categorize, ledger, posting, reports, settings
 from slowbooks.deps import get_db
 from slowbooks.importing import csv_import
 
@@ -81,10 +81,12 @@ def list_staged(batch_id: int, conn=Depends(get_db)):
 
     rows = conn.execute(
         """SELECT s.id, s.txn_date, s.description, s.amount_minor, s.status,
-                  s.suggested_account_id, s.suggested_reason,
-                  a.code AS suggested_code, a.name AS suggested_name
+                  s.suggested_account_id, s.suggested_reason, s.suggested_rule_id,
+                  a.code AS suggested_code, a.name AS suggested_name,
+                  r.is_builtin AS rule_is_builtin
              FROM staged_transactions s
              LEFT JOIN accounts a ON a.id = s.suggested_account_id
+             LEFT JOIN rules r    ON r.id = s.suggested_rule_id
             WHERE s.batch_id = ?
             ORDER BY s.txn_date, s.id""",
         (batch_id,),
@@ -103,6 +105,10 @@ def list_staged(batch_id: int, conn=Depends(get_db)):
                 f'{r["suggested_code"]} {r["suggested_name"]}' if r["suggested_code"] else None
             ),
             "reason": r["suggested_reason"],
+            "rule_id": r["suggested_rule_id"],
+            # ADR 0006: a shipped guess and a rule the user wrote carry very different
+            # weight, and collapsing them is what lets a bad guess pass unexamined.
+            "is_starter_rule": bool(r["rule_is_builtin"]),
         }
         for r in rows
     ]
@@ -204,6 +210,27 @@ def get_balance_sheet(as_of: date, conn=Depends(get_db)):
 @router.get("/reports/trial-balance", tags=["reports"])
 def get_trial_balance(as_of: date, conn=Depends(get_db)):
     return reports.trial_balance(conn, as_of)
+
+
+# ---------------------------------------------------------------- settings
+
+
+@router.get("/settings/starter-rules-acknowledged", tags=["settings"])
+def get_starter_rules_ack(conn=Depends(get_db)):
+    return {
+        "acknowledged": settings.get_bool(conn, settings.STARTER_RULES_ACKNOWLEDGED)
+    }
+
+
+@router.post("/settings/starter-rules-acknowledged", tags=["settings"])
+def acknowledge_starter_rules(conn=Depends(get_db)):
+    """Record that the user has seen the first-run starter-rule warning (ADR 0006).
+
+    Stored in the book file, not the browser: acknowledgement should travel with the
+    books when the user copies them to another machine.
+    """
+    settings.set_bool(conn, settings.STARTER_RULES_ACKNOWLEDGED, True)
+    return {"acknowledged": True}
 
 
 @router.get("/health", tags=["system"])
