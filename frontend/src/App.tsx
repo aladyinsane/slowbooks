@@ -4,14 +4,13 @@ import { api, type Account } from "./lib/api";
 /**
  * Placeholder shell.
  *
- * This is honestly a stub: it proves the frontend can reach the backend and renders
- * the seeded chart of accounts. The real v0.1 screen is the transaction
- * categorization grid -- the one screen the whole product is about, and the reason
- * ADR 0002 chose React over server-rendered HTML at all.
+ * Still a stub, but a verified one: it proves the frontend reaches the backend and
+ * renders the seeded chart of accounts. Loading it for real is what surfaced the
+ * connection-setup race documented in ADR 0002 -- the opening Promise.all below hits
+ * a cold backend with two simultaneous requests, which no test was doing.
  *
- * It isn't built yet because Node.js isn't installed on this machine, so nothing here
- * has ever been run. Shipping a stub that says so beats shipping an elaborate one that
- * has never rendered.
+ * The real v0.1 screen is the transaction categorization grid: the one screen the whole
+ * product is about, and the reason ADR 0002 chose React over server-rendered HTML.
  */
 export function App() {
   const [accounts, setAccounts] = useState<Account[]>([]);
