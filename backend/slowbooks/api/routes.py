@@ -17,7 +17,9 @@ from slowbooks import (
     categorize,
     exporting,
     ledger,
+    money,
     posting,
+    reconciliation,
     reports,
     settings,
     transfers,
@@ -92,8 +94,6 @@ async def import_statement(account_id: int, file: UploadFile, conn=Depends(get_d
 
 @router.get("/imports/{batch_id}/transactions", tags=["import"])
 def list_staged(batch_id: int, conn=Depends(get_db)):
-    from slowbooks import money
-
     rows = conn.execute(
         """SELECT s.id, s.txn_date, s.description, s.amount_minor, s.status,
                   s.account_id, s.suggested_account_id, s.suggested_reason,
@@ -256,6 +256,132 @@ def get_balance_sheet(as_of: date, conn=Depends(get_db)):
 @router.get("/reports/trial-balance", tags=["reports"])
 def get_trial_balance(as_of: date, conn=Depends(get_db)):
     return reports.trial_balance(conn, as_of)
+
+
+# ---------------------------------------------------------------- reconciliation
+
+
+class ReconcileIn(BaseModel):
+    account_id: int
+    statement_date: date
+    # The bank's number, typed by the user. Integer cents, like every other amount
+    # crossing this API (ADR 0003) -- never a float.
+    statement_balance_minor: int
+    note: str | None = None
+
+
+def _reconciliation_json(record: reconciliation.Reconciliation) -> dict:
+    return {
+        "id": record.id,
+        "account_id": record.account_id,
+        "statement_date": record.statement_date,
+        "statement_balance_minor": record.statement_balance_minor,
+        "statement_balance": money.format(record.statement_balance_minor),
+        "book_balance_minor": record.book_balance_minor,
+        "book_balance": money.format(record.book_balance_minor),
+        "reconciled_at": record.reconciled_at,
+        "note": record.note,
+        "reverses_id": record.reverses_id,
+    }
+
+
+@router.get("/reconciliation/preview", tags=["reconciliation"])
+def preview_reconciliation(
+    account_id: int,
+    statement_date: date,
+    statement_balance_minor: int,
+    conn=Depends(get_db),
+):
+    """Compare the bank's closing balance to ours. Changes nothing (ADR 0009)."""
+    try:
+        state = reconciliation.preview(
+            conn, account_id, statement_date, statement_balance_minor
+        )
+    except reconciliation.ReconciliationError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    return {
+        "account_id": state.account_id,
+        "account": f"{state.account_code} {state.account_name}",
+        "statement_date": state.statement_date,
+        "statement_balance_minor": state.statement_balance_minor,
+        "statement_balance": money.format(state.statement_balance_minor),
+        "book_balance_minor": state.book_balance_minor,
+        "book_balance": money.format(state.book_balance_minor),
+        "difference_minor": state.difference_minor,
+        "difference": money.format(state.difference_minor),
+        "unreconciled_line_count": state.unreconciled_line_count,
+        "can_reconcile": state.can_reconcile,
+        "hint": state.hint,
+    }
+
+
+@router.post("/reconciliation", tags=["reconciliation"], status_code=201)
+def create_reconciliation(payload: ReconcileIn, conn=Depends(get_db)):
+    """Record the user's assertion that this account matches the bank."""
+    try:
+        rec_id = reconciliation.reconcile(
+            conn, payload.account_id, payload.statement_date,
+            payload.statement_balance_minor, payload.note,
+        )
+    except reconciliation.ReconciliationError as exc:
+        # A refused reconciliation is a user-facing fact, not a server error: the gap is
+        # the thing they need to go look at.
+        raise HTTPException(400, str(exc)) from exc
+    return _reconciliation_json(reconciliation.get(conn, rec_id))
+
+
+@router.get("/reconciliation", tags=["reconciliation"])
+def list_reconciliations(account_id: int | None = None, conn=Depends(get_db)):
+    return [_reconciliation_json(r) for r in reconciliation.history(conn, account_id)]
+
+
+@router.get("/reconciliation/status", tags=["reconciliation"])
+def reconciliation_status(conn=Depends(get_db)):
+    """Where each statement account stands.
+
+    "Which periods are reconciled?" is among the first things an accountant asks, and
+    until now we could not answer it from data.
+    """
+    result = []
+    for account in accounts.list_statement_accounts(conn):
+        latest = reconciliation.latest(conn, account.id)
+        result.append({
+            "account_id": account.id,
+            "account": f"{account.code} {account.name}",
+            "reconciled_through": latest.statement_date if latest else None,
+            "reconciliation_id": latest.id if latest else None,
+            "current_balance_minor": reconciliation._book_balance(
+                conn, account.id, date.today().isoformat()
+            ),
+        })
+    return result
+
+
+class UndoReconciliationIn(BaseModel):
+    reason: str | None = None
+
+
+@router.post("/reconciliation/{reconciliation_id}/undo", tags=["reconciliation"])
+def undo_reconciliation(
+    reconciliation_id: int, payload: UndoReconciliationIn, conn=Depends(get_db)
+):
+    """Undo by reversal. Append-only, like the ledger (ADR 0009)."""
+    try:
+        undo_id = reconciliation.undo(conn, reconciliation_id, payload.reason)
+    except reconciliation.ReconciliationError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _reconciliation_json(reconciliation.get(conn, undo_id))
+
+
+@router.get("/reconciliation/backdated", tags=["reconciliation"])
+def backdated_entries(conn=Depends(get_db)):
+    """Entries posted into an already-reconciled period.
+
+    Detection, not prevention -- prevention is period locking (v0.2). These books still
+    balance perfectly, which is exactly why this needs surfacing.
+    """
+    return reconciliation.find_backdated_entries(conn)
 
 
 # ---------------------------------------------------------------- settings

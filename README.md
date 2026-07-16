@@ -18,9 +18,10 @@ and the principles it produced are in [docs/product/principles.md](docs/product/
 
 ## Status
 
-**v0.1 in progress.** Import → categorize → post → reports runs end to end with 173
-passing tests, driven through the real UI. Transfers between your own accounts are
-handled correctly — the error that quietly inflates most self-prepared books.
+**v0.1 feature-complete.** Import → categorize → post → reconcile → report runs end to
+end, driven through the real UI. Transfers are handled correctly (the error that quietly
+inflates most self-prepared books), your books export in one click, and a reconciled
+period is *proven* against the bank rather than merely balanced.
 
 | | |
 |---|---|
@@ -28,8 +29,8 @@ handled correctly — the error that quietly inflates most self-prepared books.
 | ✅ CSV import (dialect sniffing, duplicate detection) | ✅ Deterministic rules + starter pack |
 | ✅ Default GAAP-shaped chart of accounts | ✅ Void-by-reversal audit trail |
 | ✅ Transfers between your own accounts | ✅ React categorization grid |
-| ✅ **Data export** — ZIP, general ledger, raw .db | ⬜ **Bank reconciliation** (v0.1) |
-| ⬜ Refund handling, backup, period close (v0.2) | ⬜ Split transactions, loans (v0.5) |
+| ✅ **Data export** — ZIP, general ledger, raw .db | ✅ **Bank reconciliation** |
+| ⬜ Visual design pass | ⬜ Period locking, refunds, backup (v0.2) |
 
 Not production software. It has not been reviewed by a CPA. Don't file taxes with it yet.
 

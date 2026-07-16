@@ -40,3 +40,40 @@ export function formatAccounting(value: Minor | number, symbol = "$"): string {
 export function sum(values: readonly (Minor | number)[]): number {
   return values.reduce<number>((total, value) => total + value, 0);
 }
+
+/**
+ * Parse what a person typed into integer cents. Returns null if it isn't a number.
+ *
+ * Mirrors backend money.parse() for the formats a human actually types off a bank
+ * statement: "8,500.00", "$8500", "(45.00)" for a negative. Deliberately parsed to
+ * integer cents *here*, at the boundary, so no float ever carries a monetary value
+ * through the app (ADR 0003).
+ *
+ * The cents are built by string manipulation rather than `Math.round(x * 100)`:
+ * "1.15" * 100 is 114.99999999999999 in float64, which rounds to 115 by luck and to
+ * the wrong answer for other values. Not a risk worth taking with someone's books.
+ */
+export function parseInput(text: string): Minor | null {
+  let cleaned = text.trim().replace(/[$£€\s,]/g, "");
+  if (!cleaned) return null;
+
+  let negative = false;
+  const parens = /^\((.*)\)$/.exec(cleaned);
+  if (parens) {
+    negative = true;
+    cleaned = parens[1];
+  }
+  if (cleaned.startsWith("-")) {
+    negative = !negative;
+    cleaned = cleaned.slice(1);
+  }
+
+  if (!/^\d*(\.\d*)?$/.test(cleaned) || cleaned === "." || cleaned === "") return null;
+
+  const [whole, fraction = ""] = cleaned.split(".");
+  const cents = (fraction + "00").slice(0, 2);
+  const value = Number(whole || "0") * 100 + Number(cents);
+  if (!Number.isSafeInteger(value)) return null;
+
+  return (negative ? -value : value) as Minor;
+}

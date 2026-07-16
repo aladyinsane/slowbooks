@@ -28,19 +28,32 @@ rest mean anything.
       missing feature but an active defect: the category dropdown excluded bank
       accounts, so a transfer had *no correct option* and the user was forced to
       produce a wrong P&L. See [ADR 0007](../decisions/0007-transfers-are-not-categories.md).
-- [ ] **Bank reconciliation** ← moved up from v0.2. Turns "these are the numbers,
-      probably" into "this period is proven to match the bank." Reports nobody trusts
-      are decoration, so this is what makes the P&L and Balance Sheet worth shipping.
-      Will reuse `is_statement_account` from ADR 0007.
+- [x] **Bank reconciliation** ← moved up from v0.2. Turns "these are the numbers,
+      probably" into "this period is proven to match the bank." The balance trigger only
+      proves the books are *consistent*; this is the only thing that proves they're
+      *complete*. See [ADR 0009](../decisions/0009-reconciliation-is-an-assertion.md).
+      Reused `is_statement_account` from ADR 0007, as that ADR predicted.
 - [x] **Full data export** ← moved up from v0.2. ADR 0001 stakes the entire product on
       "your books are yours"; until export existed that was a slogan. Now a ZIP with
       lossless table dumps, an accountant-readable general ledger, a README that explains
       itself, plus a raw .db download. See [ADR 0008](../decisions/0008-export-is-a-feature-not-a-debug-tool.md).
-- [ ] React UI — transaction categorization grid (the screen the product is about)
+- [x] React UI — transaction categorization grid (the screen the product is about)
+- [ ] Visual design pass — calm/document-like direction chosen 2026-07-16
 
 ## v0.2 — Trustworthy books
 
 What's left of making the numbers *believable* once reconciliation is in.
+
+- [ ] **Period locking.** Reconciliation currently *detects* backdated entries; it can't
+      *prevent* them, so the user finds out after the fact. Locking is the prevention,
+      and reconciling a period should probably imply it (ADR 0009's "revisit when").
+- [ ] **Reconciliation discrepancy help.** Today a non-zero difference is a dead end: we
+      say *what* the gap is, not *why*. So the feature helps most when it succeeds and
+      least when it fails — the wrong way round. Suggesting candidates (a missing
+      transaction, a duplicate, an unimported fee) is the real fix.
+- [ ] **Line-by-line reconciliation.** All-or-nothing to a date is simpler and wrong for
+      anyone with a long statement. The schema already carries `reconciliation_id` per
+      line, so this needs no migration.
 
 - [ ] **Refund handling.** Credit reduces the original expense rather than creating
       revenue. Now the *most* likely source of a quietly wrong P&L, since transfers are
