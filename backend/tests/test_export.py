@@ -117,6 +117,58 @@ class TestCompleteness:
         assert any("ZZQQ MYSTERY" in r["description"] for r in rows)
 
 
+class TestEncoding:
+    """Excel is the accountant's tool, and Excel needs to be told a file is UTF-8.
+
+    Found by generating the review book for a real CPA: an em-dash in a description came
+    out as "Client A â€" January" in the one file we tell them to open in a spreadsheet.
+    """
+
+    @pytest.fixture
+    def accented(self, conn):
+        checking = accounts.by_code(conn, "1000").id
+        supplies = accounts.by_code(conn, "6100").id
+        ledger.post(
+            conn, "2026-01-15", "Café Ubuntu — supplies · £5 fee",
+            [ledger.debit(supplies, 5000), ledger.credit(checking, 5000)],
+        )
+        return conn
+
+    def test_reports_carry_a_bom_so_excel_reads_them_as_utf8(self, accented):
+        archive = _archive(accented)
+        for name in ("general-ledger.csv", "trial-balance.csv", "transactions.csv"):
+            assert archive.read(name).startswith(b"\xef\xbb\xbf"), f"{name} lost its BOM"
+
+    def test_raw_dumps_have_no_bom_because_programs_read_them(self, accented):
+        # A BOM here would glue an invisible character to the first column name for
+        # anyone decoding plain UTF-8 -- worse for this audience than mojibake is for Excel.
+        archive = _archive(accented)
+        for table in exporting.TABLES:
+            assert not archive.read(f"tables/{table}.csv").startswith(b"\xef\xbb\xbf")
+
+    def test_accented_descriptions_survive_the_round_trip(self, accented):
+        text = _archive(accented).read("general-ledger.csv").decode("utf-8-sig")
+        assert "Café Ubuntu — supplies · £5 fee" in text
+
+    def test_the_exact_mojibake_that_started_this(self, accented):
+        """Decoding the report as cp1252 -- what Excel does without a BOM -- must not
+        silently produce plausible-looking garbage."""
+        raw = _archive(accented).read("general-ledger.csv")
+        # With the BOM, Excel switches to UTF-8 and never reaches the cp1252 path.
+        assert raw[:3] == b"\xef\xbb\xbf"
+        # Prove the hazard is real: an em-dash is \xe2\x80\x94 in UTF-8, which cp1252
+        # renders as a-circumflex, euro, right-quote. This is what the CPA would have got.
+        mojibake = "â€”"
+        assert mojibake in raw[3:].decode("cp1252")
+
+    def test_reports_are_still_valid_csv_after_the_bom(self, accented):
+        # utf-8-sig strips the marker; the first column must be `date`, not `﻿date`.
+        text = _archive(accented).read("general-ledger.csv").decode("utf-8-sig")
+        rows = list(csv.DictReader(io.StringIO(text)))
+        assert "date" in rows[0]
+        assert not any(key.startswith("﻿") for key in rows[0])
+
+
 class TestMoneyRepresentation:
     def test_raw_dumps_keep_integer_cents(self, books):
         rows = _read_csv(_archive(books), "tables/journal_lines.csv")
