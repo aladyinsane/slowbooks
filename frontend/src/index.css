@@ -487,3 +487,85 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------------------------------------------------------------- category picker */
+
+/* Replaces a native select: 36 accounts is too many to scan, and the guidance has to be
+   readable at the moment of choosing rather than in a help page nobody opens. */
+.picker-value {
+  font-size: 0.8125rem;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  text-align: left;
+  min-width: 15rem;
+  max-width: 17rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-empty { color: var(--ink-muted); font-style: italic; }
+
+.picker { position: relative; min-width: 15rem; max-width: 17rem; }
+
+.picker-search {
+  width: 100%;
+  font-size: 0.8125rem;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.picker-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  max-height: 19rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--s1) 0;
+  list-style: none;
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  /* The one shadow in the product. A dropdown genuinely floats above the page, so this
+     is the exception that proves the rule rather than decoration. */
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.13);
+}
+
+.picker-option { padding: var(--s2) var(--s3); cursor: pointer; }
+.picker-option.active { background: var(--accent-soft); }
+.picker-name { display: block; font-size: 0.8125rem; }
+.picker-code { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+/* The reason this component exists. */
+.picker-hint {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+  margin-top: 1px;
+}
+.picker-none { padding: var(--s2) var(--s3); font-size: 0.8125rem; color: var(--ink-muted); }
+
+/* ---------------------------------------------------------------- commit bar */
+
+.commit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  flex-wrap: wrap;
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--rule-strong);
+}
+.commit-bar p { margin: 0; font-size: 0.8125rem; }
+.commit-bar .note { color: var(--ink-muted); font-weight: 400; }
+
+.grid tr.row-posted { color: var(--ink-muted); }
+.badge-posted { background: var(--positive-soft); border-color: var(--positive); color: var(--positive); }

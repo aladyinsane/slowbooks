@@ -307,6 +307,120 @@ class TestStarterRuleProvenance:
         assert after["suggested_account_id"] == staged["suggested_account_id"]
 
 
+class TestDraftZone:
+    """ADR 0004 always said imported rows stay editable until posted. The grid skipped
+    that: it posted on selection, so a mis-click became an immutable journal entry that
+    could only be undone with a reversal. These pin the behaviour the ADR described.
+    """
+
+    def test_choosing_a_category_posts_nothing(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged_id = conn.execute("SELECT id FROM staged_transactions LIMIT 1").fetchone()["id"]
+
+        posting.choose_category(conn, staged_id, accounts.by_code(conn, "6100").id)
+
+        assert conn.execute(
+            "SELECT COUNT(*) AS n FROM journal_entries"
+        ).fetchone()["n"] == 0
+        row = conn.execute(
+            "SELECT status, suggested_account_id FROM staged_transactions WHERE id = ?",
+            (staged_id,),
+        ).fetchone()
+        assert row["status"] == "pending"
+        assert row["suggested_account_id"] is not None
+
+    def test_the_user_can_change_their_mind_freely(self, conn, checking):
+        # The whole point. Before posting, a wrong choice costs nothing.
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged_id = conn.execute("SELECT id FROM staged_transactions LIMIT 1").fetchone()["id"]
+
+        for code in ["6100", "6400", "6450", "6100"]:
+            posting.choose_category(conn, staged_id, accounts.by_code(conn, code).id)
+
+        assert conn.execute("SELECT COUNT(*) AS n FROM journal_entries").fetchone()["n"] == 0
+        final = conn.execute(
+            "SELECT suggested_account_id FROM staged_transactions WHERE id = ?", (staged_id,)
+        ).fetchone()
+        assert final["suggested_account_id"] == accounts.by_code(conn, "6100").id
+
+    def test_choosing_overrides_a_starter_guess_and_retires_the_badge(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged = conn.execute(
+            """SELECT id, suggested_rule_id FROM staged_transactions
+                WHERE description LIKE 'SHELL%'"""
+        ).fetchone()
+        assert staged["suggested_rule_id"] is not None
+
+        posting.choose_category(conn, staged["id"], accounts.by_code(conn, "4000").id)
+
+        after = conn.execute(
+            """SELECT suggested_rule_id, suggested_reason FROM staged_transactions
+                WHERE id = ?""",
+            (staged["id"],),
+        ).fetchone()
+        assert after["suggested_rule_id"] is None  # no longer our guess (ADR 0006)
+        assert "you chose" in after["suggested_reason"]
+
+    def test_a_category_can_be_cleared(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged = conn.execute(
+            "SELECT id FROM staged_transactions WHERE description LIKE 'SHELL%'"
+        ).fetchone()
+
+        posting.choose_category(conn, staged["id"], None)
+
+        row = conn.execute(
+            """SELECT suggested_account_id, suggested_reason FROM staged_transactions
+                WHERE id = ?""",
+            (staged["id"],),
+        ).fetchone()
+        assert row["suggested_account_id"] is None
+        assert row["suggested_reason"] is None
+
+    def test_cannot_recategorize_a_posted_row(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged = conn.execute(
+            "SELECT id FROM staged_transactions WHERE description LIKE 'STAPLES%'"
+        ).fetchone()
+        posting.post_staged(conn, staged["id"])
+
+        # Immutability starts at posting -- that boundary still holds.
+        with pytest.raises(posting.PostingError, match="already posted"):
+            posting.choose_category(conn, staged["id"], accounts.by_code(conn, "6400").id)
+
+    def test_cannot_choose_the_rows_own_bank_account(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged_id = conn.execute("SELECT id FROM staged_transactions LIMIT 1").fetchone()["id"]
+        with pytest.raises(posting.PostingError, match="own bank account"):
+            posting.choose_category(conn, staged_id, checking)
+
+    def test_cannot_choose_an_account_that_does_not_exist(self, conn, checking):
+        csv_import.import_csv(conn, CHASE, "chase.csv", checking)
+        staged_id = conn.execute("SELECT id FROM staged_transactions LIMIT 1").fetchone()["id"]
+        with pytest.raises(posting.PostingError, match="no account"):
+            posting.choose_category(conn, staged_id, 9999)
+
+    def test_choose_then_post_the_batch(self, conn, checking):
+        """The flow the user asked for: categorize everything, then commit once."""
+        content = (
+            "Date,Description,Amount\n"
+            "2026-01-15,ZZQQ MYSTERY ONE,-10.00\n"
+            "2026-01-16,ZZQQ MYSTERY TWO,-20.00\n"
+        )
+        batch = csv_import.import_csv(conn, content, "mystery.csv", checking)
+        assert batch["needs_review"] == 2
+
+        for row in conn.execute("SELECT id FROM staged_transactions").fetchall():
+            posting.choose_category(conn, row["id"], accounts.by_code(conn, "6100").id)
+
+        assert conn.execute("SELECT COUNT(*) AS n FROM journal_entries").fetchone()["n"] == 0
+
+        result = posting.post_batch(conn, batch["batch_id"])
+        assert result["posted"] == 2
+        assert result["still_pending"] == 0
+        assert ledger.is_balanced(conn)
+
+
 class TestPostingStaged:
     def test_posting_produces_a_balanced_entry(self, conn, checking):
         csv_import.import_csv(conn, CHASE, "chase.csv", checking)
