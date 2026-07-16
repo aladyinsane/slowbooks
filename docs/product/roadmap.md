@@ -32,10 +32,10 @@ rest mean anything.
       probably" into "this period is proven to match the bank." Reports nobody trusts
       are decoration, so this is what makes the P&L and Balance Sheet worth shipping.
       Will reuse `is_statement_account` from ADR 0007.
-- [ ] **Full data export** (CSV/JSON of every table) ← moved up from v0.2. ADR 0001
-      stakes the entire product on "your books are yours." Until export exists that is
-      a slogan, not a feature. Shipping v0.1 without it would mean shipping the claim
-      without the substance.
+- [x] **Full data export** ← moved up from v0.2. ADR 0001 stakes the entire product on
+      "your books are yours"; until export existed that was a slogan. Now a ZIP with
+      lossless table dumps, an accountant-readable general ledger, a README that explains
+      itself, plus a raw .db download. See [ADR 0008](../decisions/0008-export-is-a-feature-not-a-debug-tool.md).
 - [ ] React UI — transaction categorization grid (the screen the product is about)
 
 ## v0.2 — Trustworthy books

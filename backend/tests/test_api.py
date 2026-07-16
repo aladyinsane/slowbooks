@@ -332,3 +332,79 @@ def test_unlinking_a_transfer_restores_a_normal_row(client):
 
     after = client.get(f"/api/imports/{batch}/transactions").json()
     assert not after[0]["is_transfer"]
+
+
+class TestExportEndpoints:
+    def test_zip_download_has_sensible_headers(self, client, checking_id):
+        client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        )
+        response = client.get("/api/export/zip")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/zip"
+        assert "attachment" in response.headers["content-disposition"]
+        assert ".zip" in response.headers["content-disposition"]
+
+    def test_downloaded_zip_actually_opens(self, client, checking_id):
+        import io
+        import zipfile
+
+        client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        )
+        response = client.get("/api/export/zip")
+        archive = zipfile.ZipFile(io.BytesIO(response.content))
+        # testzip() returns the first corrupt member, or None if the archive is sound.
+        assert archive.testzip() is None
+        assert "README.txt" in archive.namelist()
+
+    def test_json_export_endpoint(self, client):
+        data = client.get("/api/export/json").json()
+        assert "manifest" in data and "tables" in data
+        assert len(data["tables"]["accounts"]) > 30
+
+    def test_database_download_is_a_real_sqlite_file(self, client, tmp_path):
+        response = client.get("/api/export/database")
+        assert response.status_code == 200
+        # Every SQLite file starts with this magic string. If it doesn't, we handed the
+        # user something that isn't their book.
+        assert response.content[:16] == b"SQLite format 3\x00"
+
+    def test_downloaded_database_is_usable_and_current(self, client, checking_id, tmp_path):
+        """The restore path has to actually restore.
+
+        WAL mode keeps recent writes in a sidecar file, so copying the .db without a
+        checkpoint can hand back a book missing its latest transactions -- a backup
+        that silently omits data is worse than no backup.
+        """
+        import sqlite3
+
+        upload = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        )
+        client.post(f"/api/imports/{upload.json()['batch_id']}/post")
+
+        copy = tmp_path / "restored.db"
+        copy.write_bytes(client.get("/api/export/database").content)
+
+        restored = sqlite3.connect(str(copy))
+        restored.row_factory = sqlite3.Row
+        entries = restored.execute(
+            "SELECT COUNT(*) AS n FROM journal_entries WHERE posted_at IS NOT NULL"
+        ).fetchone()["n"]
+        restored.close()
+        assert entries == 2  # the writes we just made survived the copy
+
+
+def test_database_download_works_on_a_fresh_book(client):
+    """A user who exports before importing anything should get a file, not a 404.
+
+    The route originally checked the file's existence before anything had created it,
+    so a brand-new install would refuse to hand over its own book.
+    """
+    response = client.get("/api/export/database")
+    assert response.status_code == 200
+    assert response.content[:16] == b"SQLite format 3\x00"

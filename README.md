@@ -28,7 +28,7 @@ handled correctly — the error that quietly inflates most self-prepared books.
 | ✅ CSV import (dialect sniffing, duplicate detection) | ✅ Deterministic rules + starter pack |
 | ✅ Default GAAP-shaped chart of accounts | ✅ Void-by-reversal audit trail |
 | ✅ Transfers between your own accounts | ✅ React categorization grid |
-| ⬜ **Bank reconciliation** (v0.1) | ⬜ **Data export** (v0.1) |
+| ✅ **Data export** — ZIP, general ledger, raw .db | ⬜ **Bank reconciliation** (v0.1) |
 | ⬜ Refund handling, backup, period close (v0.2) | ⬜ Split transactions, loans (v0.5) |
 
 Not production software. It has not been reviewed by a CPA. Don't file taxes with it yet.

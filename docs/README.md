@@ -36,6 +36,7 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | [0005](decisions/0005-deterministic-rules-categorization.md) | Rules, not a model | Explainability isn't negotiable — and the door we left open for ML |
 | [0006](decisions/0006-starter-rules-announce-themselves.md) | Starter rules announce themselves | We can't make the guesses right, so we make them visibly guesses |
 | [0007](decisions/0007-transfers-are-not-categories.md) | Transfers are not categories | Two individually-correct entries can still be a wrong answer |
+| [0008](decisions/0008-export-is-a-feature-not-a-debug-tool.md) | Export is a product feature | The user already has the .db — that serves nobody who isn't technical |
 
 ## Product
 
