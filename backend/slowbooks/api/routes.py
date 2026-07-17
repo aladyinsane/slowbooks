@@ -28,6 +28,7 @@ from slowbooks import (
 )
 from slowbooks.deps import database_path, get_db
 from slowbooks.importing import csv_import
+from slowbooks.reports.register import DEFAULT_LIMIT as REGISTER_PAGE_SIZE
 
 router = APIRouter()
 
@@ -357,19 +358,27 @@ def get_balance_sheet(as_of: date, conn=Depends(get_db)):
 
 @router.get("/reports/register", tags=["reports"])
 def get_register(
-    account_id: int,
+    account_id: int | None = None,
     start: date | None = None,
     end: date | None = None,
     q: str | None = None,
+    limit: int = REGISTER_PAGE_SIZE,
+    offset: int = 0,
     conn=Depends(get_db),
 ):
-    """One account's transactions with a running balance (ADR 0012).
+    """Transactions with a running balance, one page at a time (ADR 0012).
 
     Where every report number drills down to. Principle 8: "the computer says $12,400"
     is worthless if the owner can't see what's in it.
+
+    Omit account_id to list every account. That view has no running balance -- summing
+    checking and a credit card and an expense in one column produces a figure that means
+    nothing.
     """
     try:
-        return reports.register(conn, account_id, start=start, end=end, query=q)
+        return reports.register(
+            conn, account_id, start=start, end=end, query=q, limit=limit, offset=offset
+        )
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
 

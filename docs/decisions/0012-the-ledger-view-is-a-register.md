@@ -88,9 +88,21 @@ The view is a view.
   double-entry is the part we're keeping out of the user's face — but it means the register
   is not the whole truth, and an accountant reading it would be misled about what we store.
   The export is where the whole truth lives, and this is a real seam.
-- **No pagination.** We load a filtered range. Fine at small-business scale, wrong at 50k
-  rows in one account with no filter. The performance budget (<1s) is the thing that will
-  notice first.
+- ~~**No pagination.**~~ **Amended 2026-07-17, same review cycle.** Review asked for an
+  all-accounts view, which made the row count unbounded and forced the revisit
+  immediately. Now: pages of 100, and an all-accounts mode. Three rules that carry the
+  original decision through pagination:
+  - **The running balance continues across pages** — page 2 opens where page 1 stopped,
+    by summing the skipped rows in the same `(date, entry_id, line_id)` order. A page 2
+    that restarted at the window's opening balance would be plausibly wrong on every row.
+  - **The footer total describes the whole filtered set, not the page.** It's the number
+    the user clicked on a report, and it must survive pagination or the drill-down
+    contract quietly breaks.
+  - **All-accounts has no running balance** — summing checking, a card and an expense in
+    one column means nothing — **and no set total either**, because that total is always
+    exactly $0.00: every entry's lines sum to zero, so the "total of everything" is the
+    debits==credits invariant wearing a confusing hat. The API reports it honestly; the
+    UI suppresses it.
 - **Substring search, not full-text.** `LIKE '%staples%'` is not the "real search" v0.3
   promises. It's better than nothing and worse than the thing we said we'd build; calling
   it done would be the mistake.

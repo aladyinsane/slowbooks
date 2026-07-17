@@ -211,6 +211,141 @@ class TestWhatItShows:
             reports.register(conn, 9999)
 
 
+class TestAllAccounts:
+    """Omitting the account lists everything — a list, not a statement (ADR 0012)."""
+
+    def test_it_lists_every_account(self, books):
+        page = reports.register(books, None)
+        # Two lines per entry: four entries in the fixture.
+        assert page["total_count"] == 8
+        assert page["account"] is None
+        accounts_seen = {line["account_code"] for line in page["lines"]}
+        assert "1000" in accounts_seen and "6100" in accounts_seen
+
+    def test_it_has_no_running_balance(self, books):
+        """Summing checking, a credit card and an expense in one column produces a
+        figure that means nothing. Same rule as a filtered view.
+        """
+        page = reports.register(books, None)
+        assert page["has_running_balance"] is False
+        assert page["opening_balance"] is None
+        assert page["closing_balance"] is None
+        assert all(line["running_balance"] is None for line in page["lines"])
+
+    def test_every_line_names_its_own_account(self, books):
+        # A single-account register says which account in its heading; this one can't.
+        page = reports.register(books, None)
+        assert all(line["account"] for line in page["lines"])
+
+    def test_it_is_chronological(self, books):
+        page = reports.register(books, None)
+        dates = [line["date"] for line in page["lines"]]
+        assert dates == sorted(dates)
+
+    def test_filters_still_apply(self, books):
+        page = reports.register(books, None, start="2026-02-01")
+        assert all(line["date"] >= "2026-02-01" for line in page["lines"])
+
+        searched = reports.register(books, None, query="staples")
+        assert searched["total_count"] == 2  # both sides of the one entry
+
+    def test_a_single_account_still_gets_its_balance(self, books, checking):
+        page = reports.register(books, checking)
+        assert page["has_running_balance"] is True
+        assert page["closing_balance_minor"] == 11_550_00
+
+
+class TestPagination:
+    @pytest.fixture
+    def many(self, conn, checking):
+        supplies = accounts.by_code(conn, "6100").id
+        capital = accounts.by_code(conn, "3000").id
+        ledger.post(conn, "2026-01-01", "Opening",
+                    [ledger.debit(checking, 1_000_00), ledger.credit(capital, 1_000_00)])
+        for day in range(1, 26):
+            ledger.post(conn, f"2026-02-{day:02d}", f"Purchase {day}",
+                        [ledger.debit(supplies, 1_00), ledger.credit(checking, 1_00)])
+        return conn
+
+    def test_a_page_is_capped(self, many, checking):
+        page = reports.register(many, checking, limit=10)
+        assert page["count"] == 10
+        assert page["total_count"] == 26
+        assert page["has_more"] is True
+
+    def test_paging_walks_the_whole_set_without_gaps_or_repeats(self, many, checking):
+        seen = []
+        offset = 0
+        while True:
+            page = reports.register(many, checking, limit=10, offset=offset)
+            seen.extend(line["description"] for line in page["lines"])
+            if not page["has_more"]:
+                break
+            offset += page["limit"]
+
+        assert len(seen) == 26
+        assert len(set(seen)) == 26  # nothing duplicated across a boundary
+
+    def test_the_running_balance_continues_across_pages(self, many, checking):
+        """The subtle one.
+
+        Page 2 must not restart at the window's opening balance. If it did, every figure
+        on every page after the first would be wrong -- plausibly wrong, which nobody
+        catches.
+        """
+        first = reports.register(many, checking, limit=10)
+        second = reports.register(many, checking, limit=10, offset=10)
+
+        assert second["opening_balance_minor"] == first["lines"][-1]["running_balance_minor"]
+        assert second["lines"][0]["running_balance_minor"] == (
+            first["lines"][-1]["running_balance_minor"] + second["lines"][0]["amount_minor"]
+        )
+
+    def test_the_last_page_closes_at_the_account_balance(self, many, checking):
+        last = reports.register(many, checking, limit=10, offset=20)
+        assert last["has_more"] is False
+        assert last["closing_balance_minor"] == ledger.account_balance(many, checking)
+
+    def test_the_whole_set_total_survives_pagination(self, many, checking):
+        """The drill-down contract under pagination.
+
+        The user clicked a number on a report. However many pages the register takes,
+        `total` must still be that number -- a footer that only summed the visible page
+        would quietly contradict the figure they clicked (principle 8).
+        """
+        page2 = reports.register(many, checking, limit=10, offset=10)
+        assert page2["total_minor"] == ledger.account_balance(many, checking)
+        # And it's the same on every page, because it describes the set, not the page.
+        page1 = reports.register(many, checking, limit=10)
+        assert page1["total_minor"] == page2["total_minor"]
+
+    def test_page_total_is_this_page_not_the_whole_set(self, many, checking):
+        """Naming matters here: mistaking a page total for the set's would be an error
+        nobody could see."""
+        page = reports.register(many, checking, limit=10, offset=10)
+        assert page["page_total_minor"] == sum(
+            line["amount_minor"] for line in page["lines"]
+        )
+        assert page["page_total_minor"] != ledger.account_balance(many, checking)
+
+    def test_limit_is_clamped(self, many, checking):
+        assert reports.register(many, checking, limit=99_999)["limit"] == 500
+        assert reports.register(many, checking, limit=0)["limit"] == 1
+        assert reports.register(many, checking, offset=-5)["offset"] == 0
+
+    def test_offset_past_the_end_is_empty_not_an_error(self, many, checking):
+        page = reports.register(many, checking, offset=9999)
+        assert page["count"] == 0
+        assert page["has_more"] is False
+        assert page["total_count"] == 26
+
+    def test_the_count_matches_what_paging_yields(self, many, checking):
+        # A count that filtered differently from the page would paginate over a set the
+        # user never sees.
+        page = reports.register(many, checking, start="2026-02-01", limit=5)
+        assert page["total_count"] == 25
+
+
 class TestAgreesWithTheReports:
     def test_the_closing_balance_matches_the_balance_sheet(self, books, checking):
         """The register and the Balance Sheet must tell the same story.

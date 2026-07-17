@@ -156,17 +156,20 @@ export interface BackdatedEntry {
   statement_date: string;
 }
 
-/** The register: one account, date order, running balance (ADR 0012). */
+/** The register: transactions, date order, running balance (ADR 0012). */
 export interface RegisterLine {
   entry_id: number;
   date: string;
   description: string;
   memo: string | null;
+  /** This line's own account. Needed by the all-accounts view. */
+  account: string;
+  account_code: string;
   /** Where the money went — the register hides debits/credits, not the story. */
   other_side: string | null;
   amount_minor: number;
   amount: string;
-  /** Null on a filtered view: a search result is not a statement. */
+  /** Null unless the view is one account and unfiltered — otherwise it means nothing. */
   running_balance_minor: number | null;
   running_balance: string | null;
   source: string;
@@ -175,17 +178,36 @@ export interface RegisterLine {
 }
 
 export interface Register {
-  account: { id: number; code: string; name: string; type: string };
+  /** Null in the all-accounts view. */
+  account: { id: number; code: string; name: string; type: string } | null;
   start: string | null;
   end: string | null;
   query: string | null;
   is_filtered: boolean;
+  /**
+   * False for all-accounts or a search. A running balance needs one account (so the
+   * column means something) and no filter (a search result isn't a statement).
+   */
+  has_running_balance: boolean;
   opening_balance: string | null;
   closing_balance: string | null;
   closing_balance_minor: number | null;
+  /**
+   * The whole filtered set, across every page. This is the drill-down contract: the
+   * user clicked this number on a report, and it must survive pagination.
+   */
   total: string;
   total_minor: number;
+  /** Rows in the whole filtered set. */
+  total_count: number;
+  /** This page only — not the whole filtered set. */
+  page_total: string;
+  page_total_minor: number;
+  /** Rows on this page. */
   count: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
   lines: RegisterLine[];
 }
 
@@ -310,12 +332,25 @@ export const api = {
   trialBalance: (asOf: string) =>
     request<TrialBalance>(`/reports/trial-balance?as_of=${asOf}`),
 
-  /** Where every report number drills down to (principle 8). */
-  register: (accountId: number, opts: { start?: string; end?: string; q?: string } = {}) => {
-    const params = new URLSearchParams({ account_id: String(accountId) });
+  /**
+   * Where every report number drills down to (principle 8).
+   * `accountId: null` lists every account — a list, not a statement, so no balance.
+   */
+  register: (opts: {
+    accountId?: number | null;
+    start?: string;
+    end?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.accountId != null) params.set("account_id", String(opts.accountId));
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.q) params.set("q", opts.q);
+    if (opts.limit) params.set("limit", String(opts.limit));
+    if (opts.offset) params.set("offset", String(opts.offset));
     return request<Register>(`/reports/register?${params}`);
   },
 

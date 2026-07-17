@@ -825,3 +825,16 @@ button.drill:hover { color: var(--accent); text-decoration-color: var(--accent);
 }
 .tick { color: var(--positive); }
 .register-note { font-size: 0.75rem; margin-top: var(--s3); max-width: var(--measure); }
+
+/* Closing has to leave a way back in, or "close" means "hide forever". */
+.register-closed { margin: var(--s5) 0 var(--s6); }
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin-top: var(--s3);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.pager button { font-size: 0.75rem; padding: var(--s1) var(--s3); }
