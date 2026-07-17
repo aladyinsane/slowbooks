@@ -85,3 +85,9 @@ Start with [docs/README.md](docs/README.md).
 3. **Never break `Assets = Liabilities + Equity`.**
 
 See [docs/engineering/contributing.md](docs/engineering/contributing.md).
+
+## License
+
+SlowBooks is free software under the [GNU Affero General Public License v3.0](LICENSE) — copyright © 2026 Lauren Chaplinski.
+
+Use it, study it, change it, share it. The one obligation: if you distribute it — or run a modified version as a network service — you pass the same freedoms on, source included. That network clause is the point. Accounting software has a habit of getting locked up and rented back to you; the AGPL is what keeps a hosted SlowBooks from becoming the thing it was built to replace.
