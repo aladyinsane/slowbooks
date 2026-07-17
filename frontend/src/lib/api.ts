@@ -156,6 +156,57 @@ export interface BackdatedEntry {
   statement_date: string;
 }
 
+/** The register: one account, date order, running balance (ADR 0012). */
+export interface RegisterLine {
+  entry_id: number;
+  date: string;
+  description: string;
+  memo: string | null;
+  /** Where the money went — the register hides debits/credits, not the story. */
+  other_side: string | null;
+  amount_minor: number;
+  amount: string;
+  /** Null on a filtered view: a search result is not a statement. */
+  running_balance_minor: number | null;
+  running_balance: string | null;
+  source: string;
+  is_reversal: boolean;
+  reconciled: boolean;
+}
+
+export interface Register {
+  account: { id: number; code: string; name: string; type: string };
+  start: string | null;
+  end: string | null;
+  query: string | null;
+  is_filtered: boolean;
+  opening_balance: string | null;
+  closing_balance: string | null;
+  closing_balance_minor: number | null;
+  total: string;
+  total_minor: number;
+  count: number;
+  lines: RegisterLine[];
+}
+
+export interface TrialBalanceLine {
+  code: string;
+  name: string;
+  type: string;
+  debit: string;
+  credit: string;
+  debit_minor: number;
+  credit_minor: number;
+}
+
+export interface TrialBalance {
+  as_of: string;
+  lines: TrialBalanceLine[];
+  total_debits: string;
+  total_credits: string;
+  balanced: boolean;
+}
+
 /** Period closing (ADR 0011). Closing freezes everything on or before the date. */
 export interface PeriodClose {
   id: number;
@@ -249,6 +300,24 @@ export const api = {
     fetch(`${BASE}/staged/${stagedId}/transfer-match`, { method: "DELETE" }).then((r) => {
       if (!r.ok) throw new Error(`could not unlink transfer: ${r.status}`);
     }),
+
+  profitAndLoss: (start: string, end: string) =>
+    request<ProfitAndLoss>(`/reports/profit-and-loss?start=${start}&end=${end}`),
+
+  balanceSheet: (asOf: string) =>
+    request<BalanceSheet>(`/reports/balance-sheet?as_of=${asOf}`),
+
+  trialBalance: (asOf: string) =>
+    request<TrialBalance>(`/reports/trial-balance?as_of=${asOf}`),
+
+  /** Where every report number drills down to (principle 8). */
+  register: (accountId: number, opts: { start?: string; end?: string; q?: string } = {}) => {
+    const params = new URLSearchParams({ account_id: String(accountId) });
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.q) params.set("q", opts.q);
+    return request<Register>(`/reports/register?${params}`);
+  },
 
   periodStatus: () => request<PeriodStatus>("/periods"),
 
@@ -367,10 +436,4 @@ export const api = {
     request<{ acknowledged: boolean }>("/settings/starter-rules-acknowledged", {
       method: "POST",
     }),
-
-  profitAndLoss: (start: string, end: string) =>
-    request<ProfitAndLoss>(`/reports/profit-and-loss?start=${start}&end=${end}`),
-
-  balanceSheet: (asOf: string) =>
-    request<BalanceSheet>(`/reports/balance-sheet?as_of=${asOf}`),
 };

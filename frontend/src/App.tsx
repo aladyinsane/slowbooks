@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { AccountsPanel } from "./components/AccountsPanel";
 import { ClosePanel } from "./components/ClosePanel";
 import { ExportPanel } from "./components/ExportPanel";
+import { RegisterView } from "./components/RegisterView";
+import { ReportsPanel } from "./components/ReportsPanel";
 import { ReconcilePanel } from "./components/ReconcilePanel";
 import { StarterRuleBanner } from "./components/StarterRuleBanner";
 import { TransactionGrid } from "./components/TransactionGrid";
@@ -27,6 +29,12 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(new Set());
   const [posted, setPosted] = useState<string | null>(null);
+  // Set when a report line is clicked, which is the whole point of principle 8.
+  const [drill, setDrill] = useState<{
+    accountId: number;
+    start?: string;
+    end?: string;
+  } | null>(null);
 
   const refreshHealth = useCallback(async () => {
     const health = await api.health();
@@ -59,6 +67,17 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function drillDown(accountCode: string, start?: string, end?: string) {
+    const account = accounts.find((a) => a.code === accountCode);
+    if (!account) return;
+    setDrill({ accountId: account.id, start, end });
+    // The register renders below the reports, so bring it into view rather than
+    // silently changing something off-screen.
+    requestAnimationFrame(() =>
+      document.getElementById("register-heading")?.scrollIntoView({ block: "center" }),
+    );
   }
 
   async function unlinkTransfer(stagedId: number) {
@@ -278,6 +297,10 @@ export function App() {
           ) : null}
         </>
       )}
+
+      <ReportsPanel onDrillDown={drillDown} />
+
+      <RegisterView accounts={accounts} initial={drill} onClose={() => setDrill(null)} />
 
       <AccountsPanel />
 

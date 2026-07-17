@@ -355,6 +355,25 @@ def get_balance_sheet(as_of: date, conn=Depends(get_db)):
     return reports.balance_sheet(conn, as_of)
 
 
+@router.get("/reports/register", tags=["reports"])
+def get_register(
+    account_id: int,
+    start: date | None = None,
+    end: date | None = None,
+    q: str | None = None,
+    conn=Depends(get_db),
+):
+    """One account's transactions with a running balance (ADR 0012).
+
+    Where every report number drills down to. Principle 8: "the computer says $12,400"
+    is worthless if the owner can't see what's in it.
+    """
+    try:
+        return reports.register(conn, account_id, start=start, end=end, query=q)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.get("/reports/trial-balance", tags=["reports"])
 def get_trial_balance(as_of: date, conn=Depends(get_db)):
     return reports.trial_balance(conn, as_of)
