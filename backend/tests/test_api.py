@@ -689,6 +689,60 @@ class TestAccountManagement:
         )
 
 
+class TestRegisterEndpoint:
+    """ADR 0012's register over the real HTTP stack, including the two fixes from
+    review: all-accounts mode and pagination."""
+
+    def _book(self, client, checking_id):
+        upload = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        ).json()
+        client.post(f"/api/imports/{upload['batch_id']}/post")
+
+    def test_single_account_has_a_running_balance(self, client, checking_id):
+        self._book(client, checking_id)
+        page = client.get(f"/api/reports/register?account_id={checking_id}").json()
+        assert page["has_running_balance"] is True
+        assert page["account"]["code"] == "1000"
+        assert page["closing_balance_minor"] is not None
+
+    def test_omitting_the_account_lists_everything(self, client, checking_id):
+        self._book(client, checking_id)
+        page = client.get("/api/reports/register").json()
+        assert page["account"] is None
+        assert page["has_running_balance"] is False
+        # Both sides of both posted entries.
+        assert page["total_count"] == 4
+        assert all(line["account"] for line in page["lines"])
+
+    def test_all_accounts_total_is_zero_by_double_entry(self, client, checking_id):
+        # Not a bug: summing every line of every entry is the debits==credits
+        # invariant. The UI suppresses it; the API reports it honestly.
+        self._book(client, checking_id)
+        page = client.get("/api/reports/register").json()
+        assert page["total_minor"] == 0
+
+    def test_pagination_over_http(self, client, checking_id):
+        self._book(client, checking_id)
+        page = client.get(
+            f"/api/reports/register?account_id={checking_id}&limit=1"
+        ).json()
+        assert page["count"] == 1
+        assert page["total_count"] == 2
+        assert page["has_more"] is True
+
+        page2 = client.get(
+            f"/api/reports/register?account_id={checking_id}&limit=1&offset=1"
+        ).json()
+        assert page2["has_more"] is False
+        # The whole-set total is identical on every page: it describes the set.
+        assert page2["total_minor"] == page["total_minor"]
+
+    def test_unknown_account_is_a_404(self, client):
+        assert client.get("/api/reports/register?account_id=9999").status_code == 404
+
+
 class TestPeriodEndpoints:
     """ADR 0011 over the real HTTP stack."""
 

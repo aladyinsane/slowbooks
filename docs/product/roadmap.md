@@ -40,6 +40,10 @@ rest mean anything.
 - [x] React UI — transaction categorization grid (the screen the product is about)
 - [x] Visual design pass — calm/document-like ([design.md](design.md)), light + dark,
       contrast measured against WCAG AA in both
+- [x] **Reports on screen, and a register to drill into.** The brief asked for a P&L and
+      a Balance Sheet; they existed as endpoints from PR #1 and the UI never called one.
+      Principle 8's test ("can the user get from any number to the underlying
+      transactions?") now passes. See [ADR 0012](../decisions/0012-the-ledger-view-is-a-register.md).
 
 ## v0.2 — Trustworthy books
 
@@ -73,7 +77,8 @@ What's left of making the numbers *believable* once reconciliation is in.
 Principle 5, systematically.
 
 - [ ] Bulk operations (categorize, void) — directly answers a top QuickBooks complaint
-- [ ] Real full-text search across transactions — ditto
+- [ ] Real full-text search across transactions — ditto. The register has a substring
+      filter (ADR 0012), which is the cheap 80%; this is the rest.
 - [ ] Description cleaning (`SQ *COFFEE #1234 SEATTLE WA` → `Square — Coffee`)
 - [ ] Rule suggestion from observed corrections
 - [ ] Recurring transaction detection

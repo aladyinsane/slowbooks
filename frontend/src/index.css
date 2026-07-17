@@ -686,3 +686,155 @@ button.link.plain { padding: 0; font-size: 0.8125rem; }
   line-height: 1.7;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------------------------------------------------------------- reports (ADR 0012) */
+
+.reports {
+  margin-top: var(--s6);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--rule-strong);
+}
+.reports h2 { font-size: 1rem; margin-bottom: var(--s1); }
+
+.report-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  flex-wrap: wrap;
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.tabs { display: flex; gap: var(--s1); }
+.tabs button {
+  font-size: 0.8125rem;
+  padding: var(--s1) var(--s3);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink-muted);
+  border-radius: var(--radius);
+}
+.tabs button[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-color: var(--rule-strong);
+  background: var(--paper-raised);
+}
+.report-dates {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 0.8125rem;
+}
+.report-dates label { color: var(--ink-muted); }
+
+/* A statement, not a data grid: no vertical rules, generous rows, figures aligned. */
+.report {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--s3);
+  font-size: 0.8125rem;
+  max-width: 44rem;
+}
+.report td, .report th { padding: var(--s2) var(--s2) var(--s2) 0; text-align: left; }
+.report .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.report .section-head th {
+  padding-top: var(--s4);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--rule);
+}
+.report .section-total td {
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+}
+.report .subtotal td {
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+/* The number people actually came for. */
+.report .report-bottom-line td {
+  border-top: 2px solid var(--rule-strong);
+  border-bottom: 2px solid var(--rule-strong);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  padding-top: var(--s3);
+  padding-bottom: var(--s3);
+}
+.balance-check { font-size: 0.75rem; padding-top: var(--s3) !important; }
+
+/* Every figure is a door (principle 8). */
+button.drill {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+button.drill:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.computed { color: var(--ink-soft); font-style: italic; }
+
+/* ---------------------------------------------------------------- register (ADR 0012) */
+
+.register {
+  margin-top: var(--s6);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--rule-strong);
+}
+.register-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.register-head h2 { font-size: 1rem; }
+
+.register-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.register-filters label { color: var(--ink-muted); }
+.register-filters input[type="text"] { min-width: 12rem; }
+
+.register-empty { font-size: 0.8125rem; padding: var(--s4) 0; }
+.register-table { max-width: none; }
+.register-table .register-other { font-size: 0.75rem; max-width: 14rem; }
+.register-table .register-balance { font-weight: 600; }
+.register-opening td { color: var(--ink-muted); border-bottom: 1px solid var(--rule); }
+.register-table tfoot td {
+  border-top: 2px solid var(--rule-strong);
+  padding-top: var(--s2);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+.tick { color: var(--positive); }
+.register-note { font-size: 0.75rem; margin-top: var(--s3); max-width: var(--measure); }
+
+/* Closing has to leave a way back in, or "close" means "hide forever". */
+.register-closed { margin: var(--s5) 0 var(--s6); }
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin-top: var(--s3);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.pager button { font-size: 0.75rem; padding: var(--s1) var(--s3); }

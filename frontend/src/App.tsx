@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { AccountsPanel } from "./components/AccountsPanel";
 import { ClosePanel } from "./components/ClosePanel";
 import { ExportPanel } from "./components/ExportPanel";
+import { RegisterView } from "./components/RegisterView";
+import { ReportsPanel } from "./components/ReportsPanel";
 import { ReconcilePanel } from "./components/ReconcilePanel";
 import { StarterRuleBanner } from "./components/StarterRuleBanner";
 import { TransactionGrid } from "./components/TransactionGrid";
@@ -27,6 +29,17 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(new Set());
   const [posted, setPosted] = useState<string | null>(null);
+  // Set when a report line is clicked, which is the whole point of principle 8.
+  const [drill, setDrill] = useState<{
+    accountId: number | null;
+    start?: string;
+    end?: string;
+  } | null>(null);
+  // Whether the register is on screen at all. This has to live here rather than in
+  // RegisterView: "close" originally cleared `drill` and nothing else, so the section
+  // stayed exactly where it was. A button that does something invisible is worse than
+  // one that's missing.
+  const [registerOpen, setRegisterOpen] = useState(false);
 
   const refreshHealth = useCallback(async () => {
     const health = await api.health();
@@ -59,6 +72,22 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openRegister(next: { accountId: number | null; start?: string; end?: string }) {
+    setDrill(next);
+    setRegisterOpen(true);
+    // The register renders below the reports, so bring it into view rather than
+    // silently changing something off-screen.
+    requestAnimationFrame(() =>
+      document.getElementById("register-heading")?.scrollIntoView({ block: "center" }),
+    );
+  }
+
+  function drillDown(accountCode: string, start?: string, end?: string) {
+    const account = accounts.find((a) => a.code === accountCode);
+    if (!account) return;
+    openRegister({ accountId: account.id, start, end });
   }
 
   async function unlinkTransfer(stagedId: number) {
@@ -277,6 +306,26 @@ export function App() {
             </div>
           ) : null}
         </>
+      )}
+
+      <ReportsPanel onDrillDown={drillDown} />
+
+      {registerOpen ? (
+        <RegisterView
+          accounts={accounts}
+          initial={drill}
+          onClose={() => {
+            setRegisterOpen(false);
+            setDrill(null);
+          }}
+        />
+      ) : (
+        // Closing has to leave a way back in, or "close" becomes "hide forever".
+        <section className="register-closed">
+          <button className="link plain" onClick={() => openRegister({ accountId: null })}>
+            See your transactions
+          </button>
+        </section>
       )}
 
       <AccountsPanel />

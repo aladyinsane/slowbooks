@@ -40,6 +40,7 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | [0009](decisions/0009-reconciliation-is-an-assertion.md) | Reconciliation is an assertion | "The computer says it matches" is worth nothing; a human saying so is the artifact |
 | [0010](decisions/0010-accounts-are-editable-but-never-deleted.md) | Accounts are editable, never deleted | "Hide" is the honest verb for what people actually mean |
 | [0011](decisions/0011-closing-a-period-locks-it.md) | Closing a period locks it | Enforced by the database, because the invariant we left to discipline got skipped |
+| [0012](decisions/0012-the-ledger-view-is-a-register.md) | The ledger view is a register | Every number is a door — principle 8's test, passed rather than aspired to |
 
 ## Product
 
