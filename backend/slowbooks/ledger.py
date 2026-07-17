@@ -84,6 +84,18 @@ def post(
 
     iso_date = entry_date.isoformat() if isinstance(entry_date, date) else entry_date
 
+    # Same reasoning as the balance check above: the trigger is what actually enforces
+    # this (ADR 0011), but a bare SQL abort is a terrible thing to show someone. Say
+    # which date is closed and how to get past it.
+    from slowbooks import periods
+
+    lock = periods.closed_through(conn)
+    if lock is not None and iso_date <= lock:
+        raise LedgerError(
+            f"the books are closed through {lock}, so nothing dated {iso_date} can be "
+            f"recorded. Reopen that period first, or date this entry later."
+        )
+
     try:
         conn.execute("BEGIN")
         cursor = conn.execute(
@@ -143,11 +155,23 @@ def void(conn: sqlite3.Connection, entry_id: int, reason: str | None = None) -> 
     if reason:
         note += f" ({reason})"
 
-    # Dated to match the original so the reversal lands in the same period and the
-    # original period's reports stay truthful. Once period locking exists (v0.2) this
-    # will need to fall forward to the current period for closed periods.
+    # The rule inverts at the lock line, and this is the subtle part of ADR 0011.
+    #
+    # In an open period, the reversal matches the original's date so that period's
+    # reports stay truthful. In a *closed* one that is exactly wrong: it would change a
+    # closed period, which is the thing closing exists to prevent. So the correction
+    # falls forward into the first open period instead -- which is what real accounting
+    # does, and why "closed" and "correctable" are not in conflict.
+    from slowbooks import periods
+
+    if periods.is_closed(conn, original.entry_date):
+        reversal_date = periods.first_open_date(conn)
+        note += f" — originally dated {original.entry_date}, in a closed period"
+    else:
+        reversal_date = original.entry_date
+
     return post(
-        conn, original.entry_date, note, lines,
+        conn, reversal_date, note, lines,
         source="void", reverses_entry_id=entry_id,
     )
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # The balance and immutability invariants live in the database itself rather than in
 # application code. Principle 6: correct by construction, not by user diligence -- and
@@ -113,6 +113,20 @@ CREATE TABLE IF NOT EXISTS staged_transactions (
 CREATE INDEX IF NOT EXISTS idx_staged_fingerprint ON staged_transactions(fingerprint);
 CREATE INDEX IF NOT EXISTS idx_staged_batch       ON staged_transactions(batch_id);
 
+-- Closing the books through a date freezes everything on or before it (ADR 0011).
+-- Global, not per-account: closing asks "is this period final?", which is a question
+-- about the whole entity. Append-only, like the ledger -- reopening is a new record
+-- that reverses a close, never a deletion.
+CREATE TABLE IF NOT EXISTS period_closes (
+    id             INTEGER PRIMARY KEY,
+    closed_through TEXT NOT NULL,              -- ISO-8601; on or before this is frozen
+    closed_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    note           TEXT,
+    reopens_id     INTEGER REFERENCES period_closes(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_closes_through ON period_closes(closed_through);
+
 -- A reconciliation is a durable record of a claim the user made: "on this date, the
 -- bank said I had $X." Not a computed status -- the human assertion IS the artifact
 -- (ADR 0009). Append-only, like the ledger, for the same reason.
@@ -164,6 +178,24 @@ BEGIN
 
     SELECT RAISE(ABORT, 'journal entry must have at least two lines')
     WHERE (SELECT COUNT(*) FROM journal_lines WHERE entry_id = NEW.id) < 2;
+END;
+
+-- Nothing may be posted into a closed period (ADR 0011). Fires at posting, like the
+-- balance check, because that is the moment a draft becomes a financial fact.
+--
+-- The subquery is the "currently in force" close: the latest one that is not itself a
+-- reopen and has not been reopened. Same shape as reconciliation.latest().
+DROP TRIGGER IF EXISTS trg_no_posting_into_closed_period;
+CREATE TRIGGER trg_no_posting_into_closed_period
+BEFORE UPDATE OF posted_at ON journal_entries
+WHEN NEW.posted_at IS NOT NULL AND OLD.posted_at IS NULL
+     AND NEW.entry_date <= COALESCE((
+         SELECT MAX(p.closed_through) FROM period_closes p
+          WHERE p.reopens_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM period_closes r WHERE r.reopens_id = p.id)
+     ), '0000-00-00')
+BEGIN
+    SELECT RAISE(ABORT, 'the books are closed for this date; reopen the period first');
 END;
 
 -- Append-only. Corrections are reversing entries, never rewrites. See ADR 0004.
@@ -336,6 +368,12 @@ def _migrate(conn: sqlite3.Connection, from_version: int | None) -> None:
         line_columns = {row["name"] for row in conn.execute("PRAGMA table_info(journal_lines)")}
         if "reconciliation_id" not in line_columns:
             conn.execute("ALTER TABLE journal_lines ADD COLUMN reconciliation_id INTEGER")
+
+    if from_version < 5:
+        # ADR 0011: period locking. The table and trigger come from SCHEMA above; there
+        # is no column to add, so nothing to ALTER. Listed anyway so the version ladder
+        # has no silent gaps.
+        pass
 
     if from_version > SCHEMA_VERSION:
         raise RuntimeError(

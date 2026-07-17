@@ -687,3 +687,107 @@ class TestAccountManagement:
         assert any(
             line["name"] == "Stationery" for line in after["operating_expenses"]["lines"]
         )
+
+
+class TestPeriodEndpoints:
+    """ADR 0011 over the real HTTP stack."""
+
+    def _book(self, client, checking_id):
+        upload = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        ).json()
+        client.post(f"/api/imports/{upload['batch_id']}/post")
+
+    def test_nothing_closed_initially(self, client):
+        state = client.get("/api/periods").json()
+        assert state["closed_through"] is None
+        assert state["current_close"] is None
+        assert state["history"] == []
+
+    def test_close_then_status(self, client, checking_id):
+        self._book(client, checking_id)
+        response = client.post(
+            "/api/periods/close", json={"through": "2026-01-31", "note": "January"}
+        )
+        assert response.status_code == 201
+        assert response.json()["closed_through"] == "2026-01-31"
+
+        state = client.get("/api/periods").json()
+        assert state["closed_through"] == "2026-01-31"
+        assert state["current_close"]["note"] == "January"
+
+    def test_posting_into_a_closed_period_is_a_400_with_a_reason(self, client, checking_id):
+        self._book(client, checking_id)
+        client.post("/api/periods/close", json={"through": "2026-01-31"})
+
+        late = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("late.csv",
+                            "Date,Description,Amount\n2026-01-20,STAPLES 00999,-30.00\n",
+                            "text/csv")},
+        ).json()
+        staged = client.get(f"/api/imports/{late['batch_id']}/transactions").json()
+        response = client.post(f"/api/staged/{staged[0]['id']}/post", json={})
+
+        assert response.status_code == 400
+        detail = response.json()["detail"]
+        assert "closed through 2026-01-31" in detail
+        assert "Reopen that period" in detail
+        # And the books are untouched by the attempt.
+        assert client.get("/api/health").json()["ledger_balanced"]
+
+    def test_closing_backwards_is_refused(self, client):
+        client.post("/api/periods/close", json={"through": "2026-02-28"})
+        response = client.post("/api/periods/close", json={"through": "2026-01-31"})
+        assert response.status_code == 400
+        assert "already closed through" in response.json()["detail"]
+
+    def test_readiness_names_what_is_untidy(self, client, checking_id):
+        self._book(client, checking_id)
+        state = client.get("/api/periods/readiness?through=2026-01-31").json()
+        assert state["is_tidy"] is False
+        assert len(state["unreconciled_accounts"]) > 0
+        assert state["uncategorized_transactions"] == 1  # the mystery vendor
+
+    def test_readiness_does_not_block_closing(self, client, checking_id):
+        # Advisory, never a veto (ADR 0011).
+        self._book(client, checking_id)
+        readiness = client.get("/api/periods/readiness?through=2026-01-31").json()
+        assert readiness["is_tidy"] is False
+        closed = client.post("/api/periods/close", json={"through": "2026-01-31"})
+        assert closed.status_code == 201
+
+    def test_reopen_restores_posting(self, client, checking_id):
+        self._book(client, checking_id)
+        close = client.post("/api/periods/close", json={"through": "2026-01-31"}).json()
+
+        reopened = client.post(f"/api/periods/{close['id']}/reopen", json={"reason": "oops"})
+        assert reopened.status_code == 200
+        assert reopened.json()["reopens_id"] == close["id"]
+        assert client.get("/api/periods").json()["closed_through"] is None
+
+        # History keeps both the close and the reopen.
+        assert len(client.get("/api/periods").json()["history"]) == 2
+
+    def test_void_of_a_closed_entry_falls_forward(self, client, checking_id):
+        self._book(client, checking_id)
+        entries = client.get("/api/export/json").json()["tables"]["journal_entries"]
+        january = next(e for e in entries if e["entry_date"] == "2026-01-15")
+
+        client.post("/api/periods/close", json={"through": "2026-01-31"})
+
+        voided = client.post(f"/api/entries/{january['id']}/void", json={"reason": "personal"})
+        assert voided.status_code == 200
+
+        after = client.get("/api/export/json").json()["tables"]["journal_entries"]
+        reversal = next(e for e in after if e["reverses_entry_id"] == january["id"])
+        # Lands in the first open period, not back inside closed January.
+        assert reversal["entry_date"] > "2026-01-31"
+        assert client.get("/api/health").json()["ledger_balanced"]
+
+    def test_period_closes_are_exported(self, client):
+        client.post("/api/periods/close", json={"through": "2026-01-31", "note": "January"})
+        tables = client.get("/api/export/json").json()["tables"]
+        assert len(tables["period_closes"]) == 1
+        assert tables["period_closes"][0]["closed_through"] == "2026-01-31"
