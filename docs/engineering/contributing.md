@@ -70,6 +70,36 @@ pytest                         # verify
 uvicorn slowbooks.main:app --reload
 ```
 
+### `WinError 10013` when the backend starts (Windows)
+
+```
+ERROR: [WinError 10013] An attempt was made to access a socket in a way forbidden by
+its access permissions
+```
+
+Almost always means **something is already listening on port 8000** — usually an earlier
+backend that never shut down. Windows binds sockets exclusively, so a second bind to a
+held port fails with `WSAEACCES` (10013, "access forbidden") instead of the "address
+already in use" you'd see on macOS or Linux. Same cause, unfamiliar code.
+
+Free the port, then start again (PowerShell):
+
+```powershell
+Get-NetTCPConnection -LocalPort 8000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+```
+
+Look before you kill — confirm it's a stray backend and not something you want:
+
+```powershell
+Get-Process -Id (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess |
+  Select-Object Id, ProcessName, Path
+```
+
+A `python.exe` under the project `.venv` is a leftover backend, safe to stop. The rarer
+other cause of 10013 is port 8000 falling inside a Hyper-V/WSL reserved range — check with
+`netsh interface ipv4 show excludedportrange protocol=tcp`, and if 8000 is listed, run the
+backend on another port.
+
 **Frontend** (Node 24.18.0 / npm 11.16.0 verified 2026-07-16):
 
 ```bash
