@@ -838,3 +838,118 @@ button.drill:hover { color: var(--accent); text-decoration-color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 .pager button { font-size: 0.75rem; padding: var(--s1) var(--s3); }
+
+/* ---------------------------------------------------------------- print
+ *
+ * The brief asked for a P&L and a Balance Sheet; a statement you can only look at on a
+ * screen is half of one, because the bank, the loan officer and the CPA all want paper.
+ * Printing collapses the whole single-page app down to just the report in view: a real
+ * statement heading, the figures, and one honest line about where the sheet came from.
+ *
+ * The mechanism leans on structure: .reports is a direct child of <main>, so we can hide
+ * every sibling and reveal only it. Sections added later stay hidden by default, which is
+ * the safe direction to fail.
+ */
+
+/* On-screen affordance. Grouped with the date pickers on the right of the controls. */
+.print-button {
+  font-size: 0.8125rem;
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.print-button:hover { color: var(--ink); border-color: var(--ink-muted); }
+
+/* Present in the DOM, paper-only. Hidden until @media print un-hides them below. */
+.report-print-head,
+.report-print-foot { display: none; }
+
+@media print {
+  /* Ink on paper, literally: drop the warm screen palette so a printer isn't asked to lay
+     down a near-white ground, and darken the muted greys that a page wash would swallow. */
+  :root {
+    --ink: #000;
+    --ink-soft: #000;
+    --ink-muted: #333;
+    --rule: #999;
+    --rule-strong: #000;
+  }
+
+  @page { margin: 1.8cm; }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+
+  /* Reveal only the reports section. Everything else on the page is app chrome that has no
+     business on a financial statement. */
+  main > * { display: none !important; }
+  main > .reports { display: block !important; }
+
+  .reports {
+    margin: 0;
+    padding: 0;
+    border-top: none;
+    color: #000;
+  }
+
+  /* The report's own on-screen furniture goes too: the "Your reports" label, the "click
+     any line" lede, and the whole controls row (tabs, date pickers, the Print button). */
+  #reports-heading,
+  .reports > .lede,
+  .report-controls { display: none !important; }
+
+  /* The statement heading and provenance line, now doing their job. */
+  .report-print-head {
+    display: block;
+    text-align: center;
+    margin-bottom: var(--s5);
+  }
+  .report-print-head .print-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .report-print-head .print-period {
+    font-size: 0.9rem;
+    color: #333;
+    margin-top: var(--s1);
+  }
+  .report-print-foot {
+    display: block;
+    margin-top: var(--s6);
+    padding-top: var(--s2);
+    border-top: 1px solid #999;
+    font-size: 0.7rem;
+    color: #333;
+  }
+
+  /* The figures. Full width, and a shade larger so the sheet reads like a statement. */
+  .report {
+    max-width: none;
+    width: 100%;
+    font-size: 10.5pt;
+    color: #000;
+  }
+  /* Don't strand a section heading at the foot of a page, or split a total off its rule. */
+  .report tr,
+  .report .section-total,
+  .report .subtotal,
+  .report .report-bottom-line { break-inside: avoid; }
+  .report .section-head th { break-after: avoid; }
+
+  /* A figure is still a door on screen; on paper you can't click it, so it's just text. */
+  button.drill {
+    text-decoration: none;
+    color: #000;
+    cursor: default;
+  }
+  /* Sign already carries the meaning ("-$120.00"); don't ask a mono printer for hue. */
+  .report .num.in,
+  .report .num.out { color: #000; }
+}
