@@ -32,7 +32,7 @@ period is *proven* against the bank rather than merely balanced.
 | ✅ **Data export** — ZIP, general ledger, raw .db | ✅ **Bank reconciliation** |
 | ✅ Visual design pass (light + dark) | ✅ **Period locking** — closes the books through a date |
 | ✅ **Reports on screen** + register with drill-down | ✅ Transaction search (substring) |
-| ⬜ Print stylesheet for reports | ⬜ Refunds, backup, split transactions (v0.2+) |
+| ✅ **Print stylesheet** — P&L and Balance Sheet as clean statements | ⬜ Refunds, backup, split transactions (v0.2+) |
 
 Not production software. It has not been reviewed by a CPA. Don't file taxes with it yet.
 

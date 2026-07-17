@@ -30,6 +30,13 @@ function yearStartISO(): string {
   return `${new Date().getFullYear()}-01-01`;
 }
 
+// "July 17, 2026" — for the printed statement heading, where an ISO date looks like a
+// receipt, not a report. Local midnight so the date doesn't slip a day across UTC.
+function formatLong(iso: string): string {
+  const d = new Date(`${iso}T00:00:00`);
+  return d.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+}
+
 export function ReportsPanel({ onDrillDown }: Props) {
   const [tab, setTab] = useState<"pnl" | "balance" | "trial">("pnl");
   const [start, setStart] = useState(yearStartISO());
@@ -97,6 +104,11 @@ export function ReportsPanel({ onDrillDown }: Props) {
     </>
   );
 
+  const reportTitle =
+    tab === "pnl" ? "Profit & Loss" : tab === "balance" ? "Balance Sheet" : "Trial Balance";
+  const periodLabel =
+    tab === "pnl" ? `For ${formatLong(start)} – ${formatLong(end)}` : `As of ${formatLong(end)}`;
+
   return (
     <section className="reports" aria-labelledby="reports-heading">
       <h2 id="reports-heading">Your reports</h2>
@@ -137,7 +149,19 @@ export function ReportsPanel({ onDrillDown }: Props) {
           )}
           <label htmlFor="rep-end">{tab === "pnl" ? "to" : "as of"}</label>
           <input id="rep-end" type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
+          {/* A report you can only look at on screen is half a report — the bank and the
+              CPA want paper. The print stylesheet does the rest. */}
+          <button type="button" className="print-button" onClick={() => window.print()}>
+            Print
+          </button>
         </div>
+      </div>
+
+      {/* Print-only: a real statement heading. On screen the tabs and date pickers say
+          which report and period this is; on paper they're gone, so it has to say so. */}
+      <div className="report-print-head" aria-hidden="true">
+        <p className="print-title">{reportTitle}</p>
+        <p className="print-period">{periodLabel}</p>
       </div>
 
       {tab === "pnl" && pnl && (
@@ -226,6 +250,13 @@ export function ReportsPanel({ onDrillDown }: Props) {
           </tbody>
         </table>
       )}
+
+      {/* Print-only provenance. If this sheet ends up in front of a bank or an accountant,
+          it should say what it is without being asked. */}
+      <p className="report-print-foot" aria-hidden="true">
+        Prepared {formatLong(todayISO())} with SlowBooks — self-prepared from imported
+        records, not reviewed by an accountant.
+      </p>
     </section>
   );
 }
