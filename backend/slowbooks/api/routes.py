@@ -6,6 +6,7 @@ belong to the domain modules (see docs/engineering/architecture.md).
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
@@ -34,39 +35,118 @@ router = APIRouter()
 
 
 class AccountIn(BaseModel):
-    code: str = Field(..., pattern=r"^\d{4}$")
+    # Optional: the caller can name a code, but the range is what makes the type safe
+    # (ADR 0010), so picking the number is our job, not the user's.
+    code: str | None = Field(None, pattern=r"^\d{4}$")
     name: str = Field(..., min_length=1)
     type: str
     description: str | None = None
     is_statement_account: bool = False
 
 
+class AccountUpdateIn(BaseModel):
+    """Rename, re-word, hide, unhide. Deliberately no `code` or `type` (ADR 0010)."""
+
+    name: str | None = None
+    description: str | None = None
+    is_active: bool | None = None
+
+
+def _account_json(account: accounts.Account) -> dict:
+    return {
+        "id": account.id,
+        "code": account.code,
+        "name": account.name,
+        "type": account.type,
+        "normal_balance": account.normal_balance,
+        # Drives both the import target list and the transfer targets, replacing the
+        # frontend's old code-prefix guess (ADR 0007).
+        "is_statement_account": account.is_statement_account,
+        # Shown where the category is chosen. "What does a card payment go to?" is a
+        # fair question and the answer belongs next to the answer, not in a help page.
+        "guidance": account.description,
+    }
+
+
 @router.get("/accounts", tags=["accounts"])
-def list_accounts(conn=Depends(get_db)):
+def list_accounts(include_hidden: bool = False, conn=Depends(get_db)):
     return [
-        {"id": a.id, "code": a.code, "name": a.name, "type": a.type,
-         "normal_balance": a.normal_balance,
-         # Drives both the import target list and the transfer targets, replacing the
-         # frontend's old code-prefix guess (ADR 0007).
-         "is_statement_account": a.is_statement_account,
-         # Shown where the category is chosen. "What does a card payment go to?" is a
-         # fair question and the answer belongs next to the answer, not in a help page.
-         "guidance": a.description}
-        for a in accounts.list_all(conn)
+        _account_json(a) for a in accounts.list_all(conn, active_only=not include_hidden)
     ]
+
+
+@router.get("/accounts/manage", tags=["accounts"])
+def manage_accounts(conn=Depends(get_db)):
+    """Every account, hidden ones included, with what each is used by.
+
+    The usage counts are the point: they turn "you can't delete this" into "this is used
+    by 14 posted transactions", which is an answer rather than a wall (ADR 0010).
+    """
+    result = []
+    for account in accounts.list_all(conn, active_only=False):
+        counts = accounts.usage(conn, account.id)
+        row = _account_json(account)
+        row["is_active"] = bool(
+            conn.execute(
+                "SELECT is_active FROM accounts WHERE id = ?", (account.id,)
+            ).fetchone()["is_active"]
+        )
+        row["usage"] = counts
+        row["can_delete"] = not any(counts.values())
+        result.append(row)
+    return result
+
+
+@router.get("/accounts/next-code", tags=["accounts"])
+def suggest_code(type: str, conn=Depends(get_db)):
+    try:
+        return {"code": accounts.next_code(conn, type)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.patch("/accounts/{account_id}", tags=["accounts"])
+def update_account(account_id: int, payload: AccountUpdateIn, conn=Depends(get_db)):
+    try:
+        account = accounts.update(
+            conn, account_id,
+            name=payload.name, description=payload.description,
+            is_active=payload.is_active,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _account_json(account)
+
+
+@router.delete("/accounts/{account_id}", tags=["accounts"], status_code=204)
+def delete_account(account_id: int, conn=Depends(get_db)):
+    """Delete an account that has never been used. Refused otherwise (ADR 0010)."""
+    try:
+        accounts.delete(conn, account_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except accounts.AccountInUseError as exc:
+        # 409, not 400: the request is well-formed, the books just disagree with it.
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/accounts", tags=["accounts"], status_code=201)
 def create_account(payload: AccountIn, conn=Depends(get_db)):
     try:
+        # No code given? Choose one in the right range. Someone adding "Studio rent"
+        # shouldn't have to learn that expenses live in the 6000s.
+        code = payload.code or accounts.next_code(conn, payload.type)
         account = accounts.create(
-            conn, payload.code, payload.name, payload.type, payload.description,
+            conn, code, payload.name, payload.type, payload.description,
             is_statement_account=payload.is_statement_account,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"id": account.id, "code": account.code, "name": account.name,
-            "type": account.type}
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, f"account code {payload.code} is already taken") from exc
+    return _account_json(account)
 
 
 # ---------------------------------------------------------------- import

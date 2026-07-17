@@ -95,6 +95,15 @@ Both are only worth solving if real users hit them. A stemmer is a dependency an
 synonym table is a maintenance burden; better guidance copy is free and helps anyway.
 The CPA review (§5) may be the cheapest source of the right vocabulary.
 
+### Merge two accounts
+Move all of B's history into A, then retire B. This is what people actually want when they
+reach for Delete on an account that has history, and it's the honest version of the
+request ([ADR 0010](../decisions/0010-accounts-are-editable-but-never-deleted.md)).
+
+It's also a rewrite of posted history, which [ADR 0004](../decisions/0004-double-entry-immutable-ledger.md)
+forbids — doing it properly means reversing and re-posting every affected entry, which is
+real work and leaves a confusing audit trail. Worth doing when someone asks for it twice.
+
 ## Known risks in shipped features
 
 Not feature ideas — things we shipped with a soft spot we chose to accept, recorded so
