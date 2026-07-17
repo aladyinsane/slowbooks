@@ -68,6 +68,19 @@ class TestFixturesAreHonest:
         assert "settings" in tables
         conn.close()
 
+    def test_v4_has_v4_things_but_not_v5_things(self, tmp_path):
+        path = tmp_path / "v4.db"
+        _make_old_database(path, 4)
+        conn = sqlite3.connect(str(path))
+
+        assert "reconciliation_id" in _columns(conn, "journal_lines")
+        tables = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert "reconciliations" in tables
+        assert "period_closes" not in tables  # added in v5
+        conn.close()
+
     def test_v3_has_v3_things_but_not_v4_things(self, tmp_path):
         path = tmp_path / "v3.db"
         _make_old_database(path, 3)
@@ -84,7 +97,7 @@ class TestFixturesAreHonest:
 
 
 class TestUpgrades:
-    @pytest.mark.parametrize("from_version", [1, 2, 3])
+    @pytest.mark.parametrize("from_version", [1, 2, 3, 4])
     def test_old_database_reaches_current_schema(self, tmp_path, from_version):
         path = tmp_path / f"v{from_version}.db"
         _make_old_database(path, from_version)
@@ -97,12 +110,16 @@ class TestUpgrades:
         assert "transfer_match_id" in staged
         assert "is_statement_account" in _columns(conn, "accounts")
         assert "reconciliation_id" in _columns(conn, "journal_lines")
+        tables = {
+            r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert "period_closes" in tables
         assert conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'version'"
         ).fetchone()["value"] == str(db.SCHEMA_VERSION)
         conn.close()
 
-    @pytest.mark.parametrize("from_version", [1, 2, 3])
+    @pytest.mark.parametrize("from_version", [1, 2, 3, 4])
     def test_reconciliation_works_after_migrating(self, tmp_path, from_version):
         """An old book must get the new feature, not just the new columns.
 
@@ -130,7 +147,7 @@ class TestUpgrades:
         assert reconciliation.latest(conn, checking).id == rec_id
         conn.close()
 
-    @pytest.mark.parametrize("from_version", [1, 2, 3])
+    @pytest.mark.parametrize("from_version", [1, 2, 3, 4])
     def test_migrated_database_is_fully_functional(self, tmp_path, from_version):
         """A migration that leaves the app broken is not a migration."""
         path = tmp_path / f"v{from_version}.db"
@@ -149,7 +166,7 @@ class TestUpgrades:
         assert result["from_starter_rules"] == 1
         conn.close()
 
-    @pytest.mark.parametrize("from_version", [1, 2, 3])
+    @pytest.mark.parametrize("from_version", [1, 2, 3, 4])
     def test_migration_is_idempotent(self, tmp_path, from_version):
         path = tmp_path / f"v{from_version}.db"
         _make_old_database(path, from_version)
@@ -304,6 +321,35 @@ class TestSeedingAndSettings:
         conn.close()
 
         assert before == after == len(categorize.rules.STARTER_RULES)
+
+
+@pytest.mark.parametrize("from_version", [1, 2, 3, 4])
+def test_period_locking_works_after_migrating(tmp_path, from_version):
+    """An upgraded book must get the lock, not just the table.
+
+    The trigger is created by SCHEMA on every open (triggers are code, not data), so an
+    old file picks it up — but that is exactly the kind of thing worth proving rather
+    than assuming, since a migrated book that silently *lacks* the lock would look fine
+    and let backdated entries through.
+    """
+    from slowbooks import ledger, periods
+
+    path = tmp_path / f"v{from_version}.db"
+    _make_old_database(path, from_version)
+
+    conn = db.connect(path)
+    db.initialize(conn)
+
+    checking = accounts.by_code(conn, "1000").id
+    supplies = accounts.by_code(conn, "6100").id
+    ledger.post(conn, "2026-01-15", "Staples",
+                [ledger.debit(supplies, 45000), ledger.credit(checking, 45000)])
+    periods.close(conn, "2026-01-31")
+
+    with pytest.raises(ledger.LedgerError, match="books are closed"):
+        ledger.post(conn, "2026-01-20", "Late",
+                    [ledger.debit(supplies, 2500), ledger.credit(checking, 2500)])
+    conn.close()
 
 
 def test_transfers_module_is_importable_after_migration(tmp_path):

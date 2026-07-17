@@ -123,4 +123,26 @@ V3 = V2.replace(
 );""",
 )
 
-SCHEMAS = {1: V1, 2: V2, 3: V3}
+# Shipped in PR #7 (ADR 0009): reconciliation.
+V4 = V3.replace(
+    """    amount_minor INTEGER NOT NULL CHECK (amount_minor <> 0),
+    memo         TEXT
+);""",
+    """    amount_minor INTEGER NOT NULL CHECK (amount_minor <> 0),
+    memo         TEXT,
+    reconciliation_id INTEGER REFERENCES reconciliations(id) ON DELETE SET NULL
+);""",
+) + """
+CREATE TABLE reconciliations (
+    id              INTEGER PRIMARY KEY,
+    account_id      INTEGER NOT NULL REFERENCES accounts(id),
+    statement_date  TEXT NOT NULL,
+    statement_balance_minor INTEGER NOT NULL,
+    book_balance_minor      INTEGER NOT NULL,
+    reconciled_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    note            TEXT,
+    reverses_id     INTEGER REFERENCES reconciliations(id)
+);
+"""
+
+SCHEMAS = {1: V1, 2: V2, 3: V3, 4: V4}

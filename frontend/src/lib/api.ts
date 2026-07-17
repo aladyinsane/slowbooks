@@ -156,6 +156,31 @@ export interface BackdatedEntry {
   statement_date: string;
 }
 
+/** Period closing (ADR 0011). Closing freezes everything on or before the date. */
+export interface PeriodClose {
+  id: number;
+  closed_through: string;
+  closed_at: string;
+  note: string | null;
+  /** Set when this record reopens an earlier close. Append-only, like the ledger. */
+  reopens_id: number | null;
+}
+
+export interface PeriodStatus {
+  closed_through: string | null;
+  first_open_date: string;
+  current_close: PeriodClose | null;
+  history: PeriodClose[];
+}
+
+export interface PeriodReadiness {
+  through: string;
+  unreconciled_accounts: { account: string; reconciled_through: string | null }[];
+  uncategorized_transactions: number;
+  /** Advisory only — nothing here blocks a close (ADR 0011). */
+  is_tidy: boolean;
+}
+
 /** Chart-of-accounts management (ADR 0010). */
 export interface ManagedAccount extends Account {
   is_active: boolean;
@@ -223,6 +248,25 @@ export const api = {
   unlinkTransfer: (stagedId: number) =>
     fetch(`${BASE}/staged/${stagedId}/transfer-match`, { method: "DELETE" }).then((r) => {
       if (!r.ok) throw new Error(`could not unlink transfer: ${r.status}`);
+    }),
+
+  periodStatus: () => request<PeriodStatus>("/periods"),
+
+  periodReadiness: (through: string) =>
+    request<PeriodReadiness>(`/periods/readiness?through=${through}`),
+
+  closePeriod: (through: string, note?: string) =>
+    request<PeriodClose>("/periods/close", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ through, note: note ?? null }),
+    }),
+
+  reopenPeriod: (closeId: number, reason?: string) =>
+    request<PeriodClose>(`/periods/${closeId}/reopen`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: reason ?? null }),
     }),
 
   manageAccounts: () => request<ManagedAccount[]>("/accounts/manage"),

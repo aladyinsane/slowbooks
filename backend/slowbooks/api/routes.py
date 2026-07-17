@@ -19,6 +19,7 @@ from slowbooks import (
     exporting,
     ledger,
     money,
+    periods,
     posting,
     reconciliation,
     reports,
@@ -483,6 +484,63 @@ def backdated_entries(conn=Depends(get_db)):
     balance perfectly, which is exactly why this needs surfacing.
     """
     return reconciliation.find_backdated_entries(conn)
+
+
+# ---------------------------------------------------------------- periods
+
+
+class ClosePeriodIn(BaseModel):
+    through: date
+    note: str | None = None
+
+
+def _close_json(record: periods.PeriodClose) -> dict:
+    return {
+        "id": record.id,
+        "closed_through": record.closed_through,
+        "closed_at": record.closed_at,
+        "note": record.note,
+        "reopens_id": record.reopens_id,
+    }
+
+
+@router.get("/periods", tags=["periods"])
+def period_status(conn=Depends(get_db)):
+    current = periods.current(conn)
+    return {
+        "closed_through": periods.closed_through(conn),
+        "first_open_date": periods.first_open_date(conn),
+        "current_close": _close_json(current) if current else None,
+        "history": [_close_json(c) for c in periods.history(conn)],
+    }
+
+
+@router.get("/periods/readiness", tags=["periods"])
+def period_readiness(through: date, conn=Depends(get_db)):
+    """What to know before closing. Advisory -- none of it blocks (ADR 0011)."""
+    return periods.readiness(conn, through)
+
+
+@router.post("/periods/close", tags=["periods"], status_code=201)
+def close_period(payload: ClosePeriodIn, conn=Depends(get_db)):
+    try:
+        close_id = periods.close(conn, payload.through, payload.note)
+    except periods.PeriodError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _close_json(periods.get(conn, close_id))
+
+
+class ReopenPeriodIn(BaseModel):
+    reason: str | None = None
+
+
+@router.post("/periods/{close_id}/reopen", tags=["periods"])
+def reopen_period(close_id: int, payload: ReopenPeriodIn, conn=Depends(get_db)):
+    try:
+        reopen_id = periods.reopen(conn, close_id, payload.reason)
+    except periods.PeriodError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _close_json(periods.get(conn, reopen_id))
 
 
 # ---------------------------------------------------------------- settings

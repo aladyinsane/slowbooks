@@ -45,9 +45,12 @@ rest mean anything.
 
 What's left of making the numbers *believable* once reconciliation is in.
 
-- [ ] **Period locking.** Reconciliation currently *detects* backdated entries; it can't
-      *prevent* them, so the user finds out after the fact. Locking is the prevention,
-      and reconciling a period should probably imply it (ADR 0009's "revisit when").
+- [x] **Period locking.** Closes ADR 0009's named gap: reconciliation detected backdated
+      entries but couldn't prevent them. Enforced by a database trigger, and reversals
+      now fall forward out of a closed period — the ADR 0004 follow-up coming due. See
+      [ADR 0011](../decisions/0011-closing-a-period-locks-it.md). Decided *against*
+      auto-locking on reconcile: reconciling one account isn't a statement about the
+      period.
 - [ ] **Reconciliation discrepancy help.** Today a non-zero difference is a dead end: we
       say *what* the gap is, not *why*. So the feature helps most when it succeeds and
       least when it fails — the wrong way round. Suggesting candidates (a missing
@@ -55,13 +58,11 @@ What's left of making the numbers *believable* once reconciliation is in.
 - [ ] **Line-by-line reconciliation.** All-or-nothing to a date is simpler and wrong for
       anyone with a long statement. The schema already carries `reconciliation_id` per
       line, so this needs no migration.
-
 - [ ] **Refund handling.** Credit reduces the original expense rather than creating
       revenue. Now the *most* likely source of a quietly wrong P&L, since transfers are
       handled. Note our transfer detector currently mistakes a same-week payment/refund
       pair across two accounts for a transfer — the user can reject it, but
       description-aware matching would be better.
-- [ ] **Period close / locking.** Makes prior-period reports reproducible.
 - [ ] **Backup nagging + one-click backup.** The biggest risk in ADR 0001 is a user losing
       their only copy. Our headline advantage becomes a liability without this.
 - [ ] **Import undo** (batch-level).

@@ -34,6 +34,7 @@ TABLES = [
     "staged_transactions",
     "rules",
     "reconciliations",
+    "period_closes",
     "settings",
     "schema_meta",
 ]

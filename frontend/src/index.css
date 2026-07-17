@@ -640,3 +640,49 @@ button.link.plain { padding: 0; font-size: 0.8125rem; }
 @media (max-width: 40rem) {
   .account-list li { grid-template-columns: 1fr; gap: var(--s1); }
 }
+
+/* ---------------------------------------------------------------- closing (ADR 0011) */
+
+.close-period {
+  margin-top: var(--s6);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--rule-strong);
+}
+.close-period h2 { font-size: 1rem; margin-bottom: var(--s1); }
+
+.close-state {
+  margin: 0 0 var(--s4);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.close-form {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--rule);
+}
+.close-form label { color: var(--ink-muted); font-weight: 500; }
+.close-form input.wide { flex: 1; min-width: 14rem; max-width: 22rem; }
+
+.close-warnings {
+  margin: 0 0 var(--s3);
+  padding-left: var(--s4);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.close-history {
+  margin-top: var(--s4);
+  font-size: 0.8125rem;
+}
+.close-history summary { color: var(--ink-muted); cursor: pointer; }
+.close-history ul {
+  margin: var(--s2) 0 0;
+  padding-left: var(--s4);
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
