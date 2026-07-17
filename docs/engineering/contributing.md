@@ -29,6 +29,13 @@ Branch naming:
 - New decisions of consequence get an ADR in `docs/decisions/`.
 - Anything touching money gets tests.
 
+## Continuous integration
+
+Every push and PR runs [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): the
+backend job (`ruff` + `pytest` on Python 3.12, the declared floor) and the frontend job
+(`tsc` + `vitest` + `build` on Node 24). Green is expected before merge. CI is a backstop,
+not a substitute for the rule below — **load the page before you call it done.**
+
 ## ADRs
 
 When a decision would make a future reader ask "why on earth is it like this," write it
