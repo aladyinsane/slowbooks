@@ -58,13 +58,11 @@ What's left of making the numbers *believable* once reconciliation is in.
 - [ ] **Line-by-line reconciliation.** All-or-nothing to a date is simpler and wrong for
       anyone with a long statement. The schema already carries `reconciliation_id` per
       line, so this needs no migration.
-
 - [ ] **Refund handling.** Credit reduces the original expense rather than creating
       revenue. Now the *most* likely source of a quietly wrong P&L, since transfers are
       handled. Note our transfer detector currently mistakes a same-week payment/refund
       pair across two accounts for a transfer — the user can reject it, but
       description-aware matching would be better.
-- [ ] **Period close / locking.** Makes prior-period reports reproducible.
 - [ ] **Backup nagging + one-click backup.** The biggest risk in ADR 0001 is a user losing
       their only copy. Our headline advantage becomes a liability without this.
 - [ ] **Import undo** (batch-level).
