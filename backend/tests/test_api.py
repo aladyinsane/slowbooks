@@ -573,3 +573,117 @@ class TestReconciliationEndpoints:
         flagged = client.get("/api/reconciliation/backdated").json()  # ...but not right
         assert len(flagged) == 1
         assert flagged[0]["description"] == "FORGOTTEN FEE"
+
+
+class TestAccountManagement:
+    """ADR 0010 over the real HTTP stack."""
+
+    def test_manage_lists_everything_with_usage(self, client):
+        rows = client.get("/api/accounts/manage").json()
+        assert len(rows) > 30
+        supplies = next(r for r in rows if r["code"] == "6100")
+        # Starter rules reference it, so it isn't deletable even on a fresh book.
+        assert supplies["usage"]["rules"] > 0
+        assert supplies["can_delete"] is False
+
+    def test_rename_and_reword(self, client):
+        supplies = next(a for a in client.get("/api/accounts").json() if a["code"] == "6100")
+        response = client.patch(
+            f"/api/accounts/{supplies['id']}",
+            json={"name": "Stationery", "description": "Art shop stuff."},
+        )
+        assert response.status_code == 200
+        assert response.json()["name"] == "Stationery"
+        assert response.json()["guidance"] == "Art shop stuff."
+
+    def test_hidden_accounts_leave_the_picker_but_stay_in_manage(self, client):
+        travel = next(a for a in client.get("/api/accounts").json() if a["code"] == "6400")
+        client.patch(f"/api/accounts/{travel['id']}", json={"is_active": False})
+
+        assert travel["id"] not in {a["id"] for a in client.get("/api/accounts").json()}
+        assert travel["id"] in {
+            a["id"] for a in client.get("/api/accounts?include_hidden=true").json()
+        }
+        managed = next(
+            r for r in client.get("/api/accounts/manage").json() if r["id"] == travel["id"]
+        )
+        assert managed["is_active"] is False
+
+    def test_cannot_hide_a_statement_account(self, client, checking_id):
+        response = client.patch(f"/api/accounts/{checking_id}", json={"is_active": False})
+        assert response.status_code == 400
+        assert "import statements into" in response.json()["detail"]
+
+    def test_add_a_category_without_naming_a_number(self, client):
+        response = client.post(
+            "/api/accounts",
+            json={"name": "Studio rent", "type": "expense",
+                  "description": "Rent for the studio."},
+        )
+        assert response.status_code == 201
+        created = response.json()
+        # We picked the number, in the range that makes it an expense.
+        assert 6000 <= int(created["code"]) <= 6999
+        assert created["guidance"] == "Rent for the studio."
+        assert created["id"] in {a["id"] for a in client.get("/api/accounts").json()}
+
+    def test_next_code_endpoint(self, client):
+        code = client.get("/api/accounts/next-code?type=revenue").json()["code"]
+        assert 4000 <= int(code) <= 4999
+
+    def test_a_code_outside_the_type_range_is_refused(self, client):
+        response = client.post(
+            "/api/accounts", json={"code": "1200", "name": "Nope", "type": "expense"}
+        )
+        assert response.status_code == 400
+        assert "range" in response.json()["detail"]
+
+    def test_a_duplicate_code_is_a_conflict_not_a_crash(self, client):
+        response = client.post(
+            "/api/accounts", json={"code": "6100", "name": "Clash", "type": "expense"}
+        )
+        assert response.status_code == 409
+
+    def test_deleting_an_unused_account(self, client):
+        created = client.post(
+            "/api/accounts", json={"name": "Temporary", "type": "expense"}
+        ).json()
+        assert client.delete(f"/api/accounts/{created['id']}").status_code == 204
+        assert created["id"] not in {a["id"] for a in client.get("/api/accounts").json()}
+
+    def test_deleting_a_used_account_is_refused_with_a_reason(self, client, checking_id):
+        upload = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        ).json()
+        client.post(f"/api/imports/{upload['batch_id']}/post")
+
+        supplies = next(a for a in client.get("/api/accounts").json() if a["code"] == "6100")
+        response = client.delete(f"/api/accounts/{supplies['id']}")
+
+        # 409: the request is fine, the books disagree with it.
+        assert response.status_code == 409
+        detail = response.json()["detail"]
+        assert "posted transaction" in detail
+        assert "hide it instead" in detail
+        # And the books are untouched.
+        assert client.get("/api/health").json()["ledger_balanced"]
+
+    def test_renaming_does_not_disturb_the_reports(self, client, checking_id):
+        upload = client.post(
+            f"/api/imports?account_id={checking_id}",
+            files={"file": ("chase.csv", CHASE, "text/csv")},
+        ).json()
+        client.post(f"/api/imports/{upload['batch_id']}/post")
+        pnl_url = "/api/reports/profit-and-loss?start=2026-01-01&end=2026-12-31"
+        before = client.get(pnl_url).json()
+
+        supplies = next(a for a in client.get("/api/accounts").json() if a["code"] == "6100")
+        client.patch(f"/api/accounts/{supplies['id']}", json={"name": "Stationery"})
+
+        after = client.get(pnl_url).json()
+        # Same money, new label. Journal lines reference the id, never the name.
+        assert after["net_income_minor"] == before["net_income_minor"]
+        assert any(
+            line["name"] == "Stationery" for line in after["operating_expenses"]["lines"]
+        )

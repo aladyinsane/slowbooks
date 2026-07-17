@@ -569,3 +569,74 @@ footer {
 
 .grid tr.row-posted { color: var(--ink-muted); }
 .badge-posted { background: var(--positive-soft); border-color: var(--positive); color: var(--positive); }
+
+/* ---------------------------------------------------------------- categories (ADR 0010) */
+
+.accounts-collapsed { margin: var(--s5) 0 var(--s6); }
+button.link.plain { padding: 0; font-size: 0.8125rem; }
+
+.accounts {
+  margin-top: var(--s6);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--rule-strong);
+}
+.accounts h2 { font-size: 1rem; margin-bottom: var(--s1); }
+
+.account-group { margin-bottom: var(--s5); }
+.account-group h3 {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  padding-bottom: var(--s1);
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: var(--s2);
+}
+
+.account-list { list-style: none; margin: 0; padding: 0; }
+.account-list li {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) 1fr auto;
+  align-items: baseline;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.8125rem;
+}
+/* Hidden accounts stay legible -- they're still in your books, just not in the picker. */
+.hidden-account .account-main,
+.hidden-account .account-hint { color: var(--ink-muted); }
+
+.account-main { display: flex; align-items: baseline; gap: var(--s2); }
+.account-hint { color: var(--ink-muted); font-size: 0.75rem; line-height: 1.4; }
+.account-actions { display: flex; gap: var(--s1); white-space: nowrap; }
+
+.account-edit,
+.account-add {
+  display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  align-items: center;
+  grid-column: 1 / -1;
+}
+.account-edit input,
+.account-add input { font-size: 0.8125rem; min-width: 11rem; }
+.account-edit input.wide,
+.account-add input.wide { flex: 1; min-width: 16rem; }
+
+.account-add {
+  padding: var(--s3) 0 0;
+  border-top: 1px solid var(--rule-strong);
+}
+.account-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--rule-strong);
+}
+
+@media (max-width: 40rem) {
+  .account-list li { grid-template-columns: 1fr; gap: var(--s1); }
+}

@@ -38,6 +38,7 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | [0007](decisions/0007-transfers-are-not-categories.md) | Transfers are not categories | Two individually-correct entries can still be a wrong answer |
 | [0008](decisions/0008-export-is-a-feature-not-a-debug-tool.md) | Export is a product feature | The user already has the .db — that serves nobody who isn't technical |
 | [0009](decisions/0009-reconciliation-is-an-assertion.md) | Reconciliation is an assertion | "The computer says it matches" is worth nothing; a human saying so is the artifact |
+| [0010](decisions/0010-accounts-are-editable-but-never-deleted.md) | Accounts are editable, never deleted | "Hide" is the honest verb for what people actually mean |
 
 ## Product
 

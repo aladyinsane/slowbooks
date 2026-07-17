@@ -156,6 +156,19 @@ export interface BackdatedEntry {
   statement_date: string;
 }
 
+/** Chart-of-accounts management (ADR 0010). */
+export interface ManagedAccount extends Account {
+  is_active: boolean;
+  usage: {
+    posted_lines: number;
+    staged_transactions: number;
+    rules: number;
+    reconciliations: number;
+  };
+  /** False once anything references it. "Hide" is the honest verb then. */
+  can_delete: boolean;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, init);
   if (!response.ok) {
@@ -211,6 +224,45 @@ export const api = {
     fetch(`${BASE}/staged/${stagedId}/transfer-match`, { method: "DELETE" }).then((r) => {
       if (!r.ok) throw new Error(`could not unlink transfer: ${r.status}`);
     }),
+
+  manageAccounts: () => request<ManagedAccount[]>("/accounts/manage"),
+
+  nextCode: (type: string) =>
+    request<{ code: string }>(`/accounts/next-code?type=${type}`),
+
+  createAccount: (payload: {
+    name: string;
+    type: string;
+    description?: string | null;
+    // Omitted on purpose: the number range is what makes the type safe, so picking it
+    // is our job (ADR 0010).
+    code?: string;
+  }) =>
+    request<Account>("/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  updateAccount: (
+    id: number,
+    payload: { name?: string; description?: string | null; is_active?: boolean },
+  ) =>
+    request<Account>(`/accounts/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAccount: async (id: number) => {
+    const response = await fetch(`${BASE}/accounts/${id}`, { method: "DELETE" });
+    if (!response.ok) {
+      // 409 carries the "used by 14 posted transactions" explanation, which is the
+      // whole point — surface it rather than a generic failure.
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.detail ?? `${response.status} ${response.statusText}`);
+    }
+  },
 
   previewReconciliation: (
     accountId: number,

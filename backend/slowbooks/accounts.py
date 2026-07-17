@@ -29,13 +29,31 @@ NORMAL_BALANCE = {
     REVENUE: CREDIT,
 }
 
-# Account ranges by type, per the standard convention.
+# Account ranges by type, per the standard convention. Used to *validate* a code.
 TYPE_RANGES = {
     ASSET: (1000, 1999),
     LIABILITY: (2000, 2999),
     EQUITY: (3000, 3999),
     REVENUE: (4000, 4999),
     EXPENSE: (5000, 6999),  # 5000s COGS, 6000s operating expenses
+}
+
+# Where a *new* account of each type should be numbered, which is not the same question.
+#
+# "expense" spans 5000-6999, but the P&L treats those halves differently: 5000s are cost
+# of goods sold and sit above gross profit; 6000s are operating expenses and sit below
+# it. Auto-numbering into the lowest free slot put a new "Studio rent" at 5010 -- i.e.
+# into COGS -- which understates gross profit on every report thereafter.
+#
+# So new expenses default to the 6000s. Operating expense is overwhelmingly the common
+# case, and COGS is a deliberate choice a user can still make by naming a 5xxx code
+# explicitly. The type alone cannot tell us which they meant; the safer default can.
+NEW_ACCOUNT_RANGES = {
+    ASSET: (1000, 1999),
+    LIABILITY: (2000, 2999),
+    EQUITY: (3000, 3999),
+    REVENUE: (4000, 4999),
+    EXPENSE: (6000, 6999),
 }
 
 
@@ -264,3 +282,149 @@ def create(
         normal_balance=NORMAL_BALANCE[type_], is_statement_account=is_statement_account,
         description=description,
     )
+
+
+class AccountInUseError(Exception):
+    """This account has history, so it cannot be removed. See ADR 0010."""
+
+
+def by_id(conn: sqlite3.Connection, account_id: int) -> Account:
+    row = conn.execute(f"{_SELECT} WHERE id = ?", (account_id,)).fetchone()
+    if row is None:
+        raise KeyError(f"no account with id {account_id}")
+    return _to_account(row)
+
+
+def usage(conn: sqlite3.Connection, account_id: int) -> dict[str, int]:
+    """Everything that references this account.
+
+    Drives both the refusal to delete and the explanation for it: "used by 14 posted
+    transactions" is an answer, "you can't do that" is a wall.
+    """
+    return {
+        "posted_lines": conn.execute(
+            "SELECT COUNT(*) AS n FROM journal_lines WHERE account_id = ?", (account_id,)
+        ).fetchone()["n"],
+        "staged_transactions": conn.execute(
+            """SELECT COUNT(*) AS n FROM staged_transactions
+                WHERE account_id = ? OR suggested_account_id = ?""",
+            (account_id, account_id),
+        ).fetchone()["n"],
+        "rules": conn.execute(
+            "SELECT COUNT(*) AS n FROM rules WHERE account_id = ?", (account_id,)
+        ).fetchone()["n"],
+        "reconciliations": conn.execute(
+            "SELECT COUNT(*) AS n FROM reconciliations WHERE account_id = ?", (account_id,)
+        ).fetchone()["n"],
+    }
+
+
+def update(
+    conn: sqlite3.Connection,
+    account_id: int,
+    *,
+    name: str | None = None,
+    description: str | None = None,
+    is_active: bool | None = None,
+) -> Account:
+    """Rename, re-word, hide or unhide an account (ADR 0010).
+
+    Deliberately cannot change `code` or `type`. A name is a label and changing it is
+    safe -- every journal line references the id, so history is untouched. A *type*
+    change is not cosmetic at all: flipping 6100 from expense to asset silently moves
+    every historical transaction from the P&L to the Balance Sheet, retroactively,
+    with nothing to warn anyone.
+    """
+    account = by_id(conn, account_id)  # raises if it doesn't exist
+
+    if name is not None and not name.strip():
+        raise ValueError("an account needs a name")
+
+    if is_active is False and account.is_statement_account:
+        # Hiding the account a statement imports into would strand the import screen.
+        raise ValueError(
+            f"{account.name} is an account you import statements into, so it can't be "
+            f"hidden. Rename it if it's not what you thought."
+        )
+
+    fields: list[str] = []
+    values: list[object] = []
+    if name is not None:
+        fields.append("name = ?")
+        values.append(name.strip())
+    if description is not None:
+        fields.append("description = ?")
+        values.append(description.strip() or None)
+    if is_active is not None:
+        fields.append("is_active = ?")
+        values.append(int(is_active))
+
+    if fields:
+        values.append(account_id)
+        conn.execute(f"UPDATE accounts SET {', '.join(fields)} WHERE id = ?", values)
+
+    return by_id(conn, account_id)
+
+
+def delete(conn: sqlite3.Connection, account_id: int) -> None:
+    """Remove an account that has never been used.
+
+    Refused the moment anything references it. ADR 0010: "hide" is the honest verb for
+    what people usually mean, but an account with no history has nothing to protect, so
+    deleting it is real rather than a euphemism.
+    """
+    account = by_id(conn, account_id)
+    counts = usage(conn, account_id)
+
+    if any(counts.values()):
+        labels = {
+            "posted_lines": ("posted transaction", "posted transactions"),
+            "staged_transactions": ("imported transaction", "imported transactions"),
+            "rules": ("categorization rule", "categorization rules"),
+            "reconciliations": ("reconciliation", "reconciliations"),
+        }
+        used_for = ", ".join(
+            f"{n} {labels[key][0] if n == 1 else labels[key][1]}"
+            for key, n in counts.items()
+            if n
+        )
+        raise AccountInUseError(
+            f"{account.code} {account.name} is used by {used_for}. Deleting it would "
+            f"leave a hole in your books — hide it instead and it will stop appearing "
+            f"in the list."
+        )
+
+    conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+
+
+def next_code(conn: sqlite3.Connection, type_: str) -> str:
+    """A free code in the right range, so the user never has to pick a number.
+
+    The range is what makes the type safe (ADR 0010), which means the number is our
+    problem, not theirs. Someone adding "Studio rent" should not have to learn that
+    expenses live in the 6000s.
+    """
+    if type_ not in NEW_ACCOUNT_RANGES:
+        raise ValueError(f"unknown account type {type_!r}")
+    # Not TYPE_RANGES: a new expense belongs in operating expenses, not COGS. See the
+    # comment on NEW_ACCOUNT_RANGES -- getting this wrong misfiles it above gross profit.
+    low, high = NEW_ACCOUNT_RANGES[type_]
+
+    taken = {
+        int(row["code"])
+        # Four-digit codes only: int() on a non-numeric code would blow up here, and a
+        # user-invented code is not guaranteed to look like ours.
+        for row in conn.execute(
+            "SELECT code FROM accounts WHERE code GLOB '[0-9][0-9][0-9][0-9]'"
+        )
+        if low <= int(row["code"]) <= high
+    }
+    # Step by 10 so there's room to insert related accounts later, the way the default
+    # chart does. Fall back to every integer once the tens are exhausted.
+    for candidate in range(low, high + 1, 10):
+        if candidate not in taken:
+            return str(candidate)
+    for candidate in range(low, high + 1):
+        if candidate not in taken:
+            return str(candidate)
+    raise ValueError(f"no free account codes left in the {low}-{high} range")

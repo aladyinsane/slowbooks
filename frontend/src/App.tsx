@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AccountsPanel } from "./components/AccountsPanel";
 import { ExportPanel } from "./components/ExportPanel";
 import { ReconcilePanel } from "./components/ReconcilePanel";
 import { StarterRuleBanner } from "./components/StarterRuleBanner";
@@ -276,6 +277,8 @@ export function App() {
           ) : null}
         </>
       )}
+
+      <AccountsPanel />
 
       <ReconcilePanel />
 
