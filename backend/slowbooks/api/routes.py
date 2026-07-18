@@ -643,3 +643,24 @@ def export_database(conn=Depends(get_db)):
 @router.get("/health", tags=["system"])
 def health(conn=Depends(get_db)):
     return {"status": "ok", "ledger_balanced": ledger.is_balanced(conn)}
+
+
+@router.get("/book-file", tags=["system"])
+def book_file():
+    """Where the user's book lives on disk, so they can find it and back it up.
+
+    Read-only. The location follows how the app runs -- next to the executable when
+    packaged, the home folder in development -- plus SLOWBOOKS_DB. Changing it is not a
+    setting yet (a browser tab can't open a native folder picker); see ADR 0013 and
+    deps.database_path.
+    """
+    path = database_path()
+    resolved = path.resolve()
+    exists = path.exists()
+    return {
+        "path": str(resolved),
+        "directory": str(resolved.parent),
+        "filename": resolved.name,
+        "exists": exists,
+        "size_bytes": path.stat().st_size if exists else 0,
+    }

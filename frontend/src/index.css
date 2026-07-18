@@ -953,3 +953,25 @@ button.drill:hover { color: var(--accent); text-decoration-color: var(--accent);
   .report .num.in,
   .report .num.out { color: #000; }
 }
+
+/* ------------------------------------------------------- where your books live (ADR 0013) */
+
+.book-location {
+  margin: 0 0 var(--s5);
+  padding: var(--s3) var(--s4);
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  max-width: var(--measure);
+}
+.book-location .label { margin: 0 0 var(--s1); }
+.book-path {
+  margin: 0 0 var(--s2);
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+/* A filesystem path can be long; let it wrap rather than push the panel wide. */
+.book-path code { font-size: 0.8125rem; word-break: break-all; }
+.book-location .muted { margin: 0; font-size: 0.75rem; }

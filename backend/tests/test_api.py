@@ -44,6 +44,20 @@ def test_health(client):
     assert response.json() == {"status": "ok", "ledger_balanced": True}
 
 
+def test_book_file_reports_where_the_book_lives(client, tmp_path):
+    # A request has to touch the db first, so the file actually exists on disk.
+    client.get("/api/health")
+
+    body = client.get("/api/book-file").json()
+
+    resolved = (tmp_path / "test.db").resolve()
+    assert body["path"] == str(resolved)
+    assert body["directory"] == str(resolved.parent)
+    assert body["filename"] == "test.db"
+    assert body["exists"] is True
+    assert body["size_bytes"] > 0
+
+
 @pytest.mark.parametrize("attempt", range(10))
 def test_concurrent_requests_are_safe(tmp_path, monkeypatch, attempt):
     """Regression for two separate concurrency bugs, both found by loading the real page.
