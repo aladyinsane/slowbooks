@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import threading
 from pathlib import Path
 
@@ -54,10 +55,30 @@ def database_path() -> Path:
 
     A path they can see, copy, and back up. That is the whole product promise
     (ADR 0001), so it is deliberately not hidden in an app-data folder.
+
+    Resolution order: an explicit ``SLOWBOOKS_DB`` always wins, then the default for how
+    we're running.
     """
     override = os.environ.get("SLOWBOOKS_DB")
     if override:
         return Path(override)
+    return _default_database_path()
+
+
+def _default_database_path() -> Path:
+    """Next to the executable in a packaged build; the home folder in development.
+
+    Packaged, the book sits beside ``SlowBooks.exe`` so the two travel together -- copy
+    the folder to a USB stick or a new machine and your books come with the program. That
+    is ADR 0001 made literal. ``sys.executable`` is the real exe (not PyInstaller's temp
+    unpack dir), so ``.parent`` is the folder the user actually put SlowBooks in.
+
+    In development there is no meaningful "next to" -- the entry point is a `uvicorn`
+    process deep in a venv -- so home keeps a dev's tree tidy and matches the documented
+    workflow ([ADR 0013](../../docs/decisions/0013-ship-as-a-double-click-app.md)).
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "slowbooks.db"
     return Path.home() / "slowbooks.db"
 
 

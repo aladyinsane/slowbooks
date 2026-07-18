@@ -34,7 +34,10 @@ Three parts:
    console window it runs in is the off switch: close it, the server stops.
 3. **PyInstaller bundles it into one executable.** `scripts/build_desktop.py` builds the
    frontend, then bundles Python + uvicorn + that frontend into a single `SlowBooks.exe`.
-   The tester double-clicks it; their books live at `~/slowbooks.db`, exactly as before.
+   The tester double-clicks it; their books are saved as `slowbooks.db` **next to the
+   executable** — so the program and the books travel together (see
+   `deps._default_database_path`). In development the default stays `~/slowbooks.db`, and
+   `SLOWBOOKS_DB` overrides either.
 
 The UX for now is a browser tab. A native app window (pywebview) is a deliberate *later*
 step, not a rejected one — this is the smallest thing that gets the app into a tester's
@@ -51,8 +54,10 @@ by never touching a fixed port at all. The tester never learns what a port is.
 **One file is the simplest possible hand-off.** "Double-click this" is the entire
 instruction. A folder of files invites someone to double-click the wrong one.
 
-**Local-first is untouched.** The data is still a SQLite file on their disk that they can
-copy anywhere. We packaged the *program*, not the *books* — the promise of ADR 0001 holds.
+**Local-first is untouched, and made literal.** The data is still a SQLite file on their
+disk — now sitting right beside the executable, so the whole thing is a folder you can put
+on a USB stick or copy to a new machine and it just works. We packaged the *program*, not
+the *books* — the promise of ADR 0001 holds, and is easier to see.
 
 ## Consequences
 

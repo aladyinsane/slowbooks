@@ -281,6 +281,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string; ledger_balanced: boolean }>("/health"),
 
+  bookFile: () =>
+    request<{
+      path: string;
+      directory: string;
+      filename: string;
+      exists: boolean;
+      size_bytes: number;
+    }>("/book-file"),
+
   listAccounts: () => request<Account[]>("/accounts"),
 
   importStatement: (accountId: number, file: File) => {
