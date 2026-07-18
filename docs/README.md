@@ -41,6 +41,7 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 | [0010](decisions/0010-accounts-are-editable-but-never-deleted.md) | Accounts are editable, never deleted | "Hide" is the honest verb for what people actually mean |
 | [0011](decisions/0011-closing-a-period-locks-it.md) | Closing a period locks it | Enforced by the database, because the invariant we left to discipline got skipped |
 | [0012](decisions/0012-the-ledger-view-is-a-register.md) | The ledger view is a register | Every number is a door — principle 8's test, passed rather than aspired to |
+| [0013](decisions/0013-ship-as-a-double-click-app.md) | Ship as one double-click app | Packaged the program, not the books — local-first survives the installer |
 
 ## Product
 
@@ -63,6 +64,7 @@ Numbered, immutable once accepted, superseded rather than edited. Every one has 
 |---|---|
 | [architecture.md](engineering/architecture.md) | Layers, data model, why reports are derived and never stored, performance budget |
 | [contributing.md](engineering/contributing.md) | Branch/PR workflow, the rules that don't bend, setup |
+| [packaging.md](engineering/packaging.md) | Building the double-click desktop app, and how to hand it to a non-technical tester |
 
 ## Conventions
 
