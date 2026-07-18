@@ -42,8 +42,9 @@ Include these instructions, because the first-launch warning is alarming if unex
 > 3. A small black window opens and stays open — that's SlowBooks running. Your web
 >    browser opens automatically to the app. **Leave the black window open** while you use
 >    it; closing it stops SlowBooks.
-> 4. Your books are saved to a file called `slowbooks.db` in your home folder. To back
->    them up, copy that file somewhere safe. To move to a new computer, copy it across.
+> 4. Your books are saved as `slowbooks.db` **in the same folder as SlowBooks.exe**. To
+>    back them up, copy that file somewhere safe. To move to a new computer, copy the whole
+>    folder across — the program and your books stay together.
 
 (On macOS the equivalent of step 2 is **right-click the app → Open** the first time, which
 gets past Gatekeeper.)
@@ -56,8 +57,10 @@ gets past Gatekeeper.)
 - **A free port.** `slowbooks.launch` binds an OS-assigned free port rather than a fixed
   one, so it can never collide with something already running. Set `SLOWBOOKS_PORT` to pin
   it (used by tests).
-- **Their data.** Still a plain SQLite file at `~/slowbooks.db` (override with
-  `SLOWBOOKS_DB`). We packaged the program, not the books.
+- **Their data.** A plain SQLite file. In a packaged build it's `slowbooks.db` next to the
+  executable (`deps._default_database_path`), so program and books travel together; in
+  development it's `~/slowbooks.db`. `SLOWBOOKS_DB` overrides either. We packaged the
+  program, not the books.
 
 ## Known rough edges
 
